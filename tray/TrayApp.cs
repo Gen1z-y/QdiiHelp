@@ -35,10 +35,9 @@ internal static class Program
         using (var sha = SHA256.Create()) identity = BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(root.ToLowerInvariant() + ":" + port))).Replace("-", "").Substring(0, 16);
         bool created;
         using (var mutex = new Mutex(true, "Local\\QdiiHelp-" + identity, out created))
-        using (var activate = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\QdiiHelp-open-" + identity))
         {
-            if (!created) { activate.Set(); return; }
-            try { Application.Run(new TrayContext(root, port, identity, activate, preview, smoke, Array.IndexOf(args, "--startup") >= 0, preview && Array.IndexOf(args,"--show-menu") >= 0)); }
+            if (!created) return;
+            try { Application.Run(new TrayContext(root, port, identity, preview, smoke, preview && Array.IndexOf(args,"--show-menu") >= 0)); }
             catch (Exception e) { if(smoke)File.WriteAllText(Path.Combine(root,"tray-smoke-result.txt"),"FAIL: "+e.ToString()); else MessageBox.Show(e.Message, "QdiiHelp 启动失败", MessageBoxButtons.OK, MessageBoxIcon.Error); }
             finally { mutex.ReleaseMutex(); }
         }
@@ -50,7 +49,8 @@ internal sealed class TrayContext : ApplicationContext
     readonly string root, url, logFile, runName;
     readonly int port;
     readonly bool preview, smoke, showMenu;
-    readonly EventWaitHandle activate;
+    readonly FundPanel panel;
+    readonly HttpClient fundClient = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
     readonly Control dispatch = new Control();
     readonly NotifyIcon tray;
     readonly Icon icon;
@@ -60,13 +60,13 @@ internal sealed class TrayContext : ApplicationContext
     readonly object logLock = new object();
     Process child;
     bool ready, stopping, restartPending, quitPending, launching, external, openRequested, refreshing;
-    string refreshId;
-    int retries, smokeStarts, smokeRefreshes;
+    string refreshId, panelMessage = "";
+    int retries, smokeStarts, smokeRefreshes, fundRequest;
     DateTime retryAt = DateTime.MaxValue, readyAt, smokeDeadline;
 
-    public TrayContext(string root, int port, string identity, EventWaitHandle activate, bool preview, bool smoke, bool startupLaunch, bool showMenu)
+    public TrayContext(string root, int port, string identity, bool preview, bool smoke, bool showMenu)
     {
-        this.root=root; this.port=port; this.activate=activate; this.preview=preview; this.smoke=smoke; this.showMenu=showMenu;
+        this.root=root; this.port=port; this.preview=preview; this.smoke=smoke; this.showMenu=showMenu;
         url="http://127.0.0.1:"+port+"/";
         runName="QdiiHelp-"+identity;
         string logDir=preview?Path.Combine(root,"tray-test-logs",identity):Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "QdiiHelp", identity);
@@ -90,7 +90,7 @@ internal sealed class TrayContext : ApplicationContext
         tray=new NotifyIcon { Icon=icon, Text="QdiiHelp · 正在启动", ContextMenuStrip=menu, Visible=true };
         tray.DoubleClick+=(s,e)=>OpenPage();
         menu.Opening+=(s,e)=>RefreshStartup();
-        openRequested=!startupLaunch&&!preview;
+        panel = new FundPanel(LoadPanelFunds, RefreshData, OpenPage);
         timer.Interval=1000; timer.Tick+=(s,e)=>Tick(); timer.Start();
         smokeDeadline=DateTime.UtcNow.AddSeconds(60);
         Log("托盘启动，项目="+root+"，端口="+port);
@@ -140,7 +140,34 @@ internal sealed class TrayContext : ApplicationContext
         restart.Enabled=!launching&&!stopping;
         stop.Enabled=child!=null&&!stopping&&!launching;
         refresh.Enabled=ready&&child!=null&&!stopping&&!launching&&!refreshing;
+        panel.SetReady(ready);
+        panel.SetRefreshState(refresh.Enabled, refreshing);
+        if (refreshing || stopping) panel.SetMessage(text);
     }
+    async void LoadPanelFunds()
+    {
+        if (!ready || !panel.Expanded) return;
+        int request = ++fundRequest;
+        Process owner = child;
+        panel.SetLoading(true);
+        try
+        {
+            string body = await fundClient.GetStringAsync(url + "api/tray/funds");
+            if (request != fundRequest || child != owner || panel.IsDisposed) return;
+            var snapshot = json.Deserialize<FundPanelSnapshot>(body);
+            if (snapshot == null || snapshot.items == null) throw new InvalidDataException("基金列表格式异常");
+            panel.SetFunds(snapshot.items);
+            if (!refreshing && !stopping) panel.SetMessage(panelMessage);
+        }
+        catch (Exception error)
+        {
+            if (request != fundRequest || child != owner || panel.IsDisposed) return;
+            panel.SetLoading(false);
+            Log("基金面板读取失败：" + error.Message);
+            if (!refreshing && !stopping) panel.SetMessage("无法读取基金列表，请稍后重试。");
+        }
+    }
+
     void Notify(string text,ToolTipIcon notificationIcon=ToolTipIcon.Info)
     {
         Log(text);
@@ -227,7 +254,7 @@ internal sealed class TrayContext : ApplicationContext
                 string type=Convert.ToString(data["type"]);
                 if(type=="ready")
                 {
-                    ready=true;readyAt=DateTime.UtcNow;SetStatus("运行中");
+                    ready=true;readyAt=DateTime.UtcNow;panelMessage="";panel.SetMessage(panelMessage);SetStatus("运行中");
                     if(showMenu)tray.ContextMenuStrip.Show(new Point(Screen.PrimaryScreen.WorkingArea.Right-260,Screen.PrimaryScreen.WorkingArea.Bottom-380));
                     if(openRequested){openRequested=false;Shell(url);}
                     if(smoke){smokeStarts++;if(smokeStarts==1){if(!refresh.Enabled)throw new Exception("刷新菜单未启用");refresh.PerformClick();}else RequestStop(false,true);}
@@ -239,7 +266,13 @@ internal sealed class TrayContext : ApplicationContext
                     refreshing=false;refreshId=null;refresh.Text="刷新数据";
                     bool ok=Convert.ToBoolean(data["ok"]),warning=data.ContainsKey("warning")&&Convert.ToBoolean(data["warning"]);
                     Notify(Convert.ToString(data["message"]),!ok?ToolTipIcon.Error:warning?ToolTipIcon.Warning:ToolTipIcon.Info);
-                    if(!stopping)SetStatus("运行中 · 空闲");
+                    if(!stopping)
+                    {
+                        panelMessage=Convert.ToString(data["message"]);
+                        panel.SetMessage(panelMessage);
+                        SetStatus("运行中 · 空闲");
+                        LoadPanelFunds();
+                    }
                     if(smoke){if(ok){smokeRefreshes++;Restart();}else{File.WriteAllText(Path.Combine(root,"tray-smoke-result.txt"),"FAIL: refresh failed");RequestStop(false,true);}}
                 }
                 else if(type=="stopping")SetStatus("正在保存并等待任务结束…");
@@ -285,7 +318,7 @@ internal sealed class TrayContext : ApplicationContext
         if(!ready||child==null||stopping||launching||refreshing)return;
         refreshing=true;refreshId=Guid.NewGuid().ToString("N");refresh.Text="正在刷新数据…";SetStatus("运行中 · 正在刷新数据");
         try{child.StandardInput.WriteLine("{\"command\":\"refresh\",\"id\":\""+refreshId+"\"}");child.StandardInput.Flush();}
-        catch(Exception e){refreshing=false;refreshId=null;refresh.Text="刷新数据";SetStatus("刷新失败");Notify("无法开始刷新："+e.Message,ToolTipIcon.Error);}
+        catch(Exception e){refreshing=false;refreshId=null;refresh.Text="刷新数据";SetStatus("刷新失败");panelMessage="无法开始刷新，请查看日志。";panel.SetMessage(panelMessage);Notify("无法开始刷新："+e.Message,ToolTipIcon.Error);}
     }
     void RequestStop(bool restartAfter,bool quitAfter)
     {
@@ -314,7 +347,7 @@ internal sealed class TrayContext : ApplicationContext
     void Tick()
     {
         if(showMenu&&ready&&!stopping&&!tray.ContextMenuStrip.Visible)tray.ContextMenuStrip.Show(new Point(Screen.PrimaryScreen.WorkingArea.Right-260,Screen.PrimaryScreen.WorkingArea.Bottom-380));
-        if(activate.WaitOne(0))OpenPage();
+        panel.UpdatePosition();
         if(child==null&&!launching&&!stopping&&!quitPending&&DateTime.UtcNow>=retryAt)StartBackend();
         if(smoke&&DateTime.UtcNow>=smokeDeadline)
         {
@@ -325,7 +358,7 @@ internal sealed class TrayContext : ApplicationContext
     }
     protected override void ExitThreadCore()
     {
-        timer.Stop();timer.Dispose();tray.Visible=false;tray.Dispose();icon.Dispose();dispatch.Dispose();
+        timer.Stop();timer.Dispose();fundClient.Dispose();panel.Dispose();tray.Visible=false;tray.Dispose();icon.Dispose();dispatch.Dispose();
         base.ExitThreadCore();
     }
 }

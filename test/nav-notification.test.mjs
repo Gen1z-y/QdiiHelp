@@ -1,3 +1,4 @@
+import {bondReferenceState} from '../public/bond-reference-display.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -9,7 +10,7 @@ function setup(saved={},testDone=false,alerts={},now='2026-10-30T15:59:59Z'){
  let clock=now;const Clock=class extends Date{constructor(...args){super(...(args.length?args:[clock]));}};
  const storage=new Map([['qdii-nav-alerts',JSON.stringify(alerts)],['qdii-seen',JSON.stringify(saved)],['qdii-dot-test-20261016-cards',testDone?'done':'']]);let hover,badges=[],removedCount=0;
  const panel={addEventListener:(name,fn)=>{assert.equal(name,'mouseover');hover=fn;},querySelectorAll:()=>badges};
- const ctx=vm.createContext({Date:Clock,estimateLabel,intervalNote,localStorage:{getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value)},items:[],$:()=>panel});
+ const ctx=vm.createContext({Date:Clock,bondReferenceState:f=>bondReferenceState(f,new Clock()),estimateLabel,intervalNote,localStorage:{getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value)},items:[],$:()=>panel});
  vm.runInContext(source.split('\n').find(l=>l.startsWith('const inFundGroup=')),ctx);
  vm.runInContext(source.slice(source.indexOf('let seenMap='),source.indexOf("let detailTab='overview';")),ctx);
  vm.runInContext(source.slice(source.indexOf("$('#funds').addEventListener('mouseover'"),source.indexOf("$('#funds').onclick=")),ctx);
@@ -129,7 +130,7 @@ test('card renderer and detail click handler carry the selected card category',a
  const select={dataset:{select:fund.code},closest:()=>({dataset:{cardGroup:'bond'}})};
  await panel.onclick({target:{closest:selector=>selector==='[data-select]'?select:null}});
  assert.equal(ctx.detailTab,'overview');assert.equal(app.unseen(fund,'bond'),false);assert.equal(app.unseen(fund,'held'),false);
- vm.runInContext(source.slice(source.indexOf('function bondReferenceState('),source.indexOf('function hasPublishedReturn(')),ctx);
+ ctx.bondReferenceState=bondReferenceState;
  vm.runInContext(source.slice(source.indexOf('function fundCard('),source.indexOf('let cardTimer=')),ctx);
  ctx.fund=fund;
  const held=vm.runInContext("fundCard(fund,0,[fund],'held')",ctx);

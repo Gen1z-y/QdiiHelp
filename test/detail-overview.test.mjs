@@ -1,3 +1,4 @@
+import {bondReferenceState} from '../public/bond-reference-display.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -9,12 +10,12 @@ const fixture=()=>({code:'111111',name:'模拟基金',date:'2026-10-21',navEstim
  stats:{groups:[{method:'market-close-v4',windows:[{count:10,bias:-.27,mae:.30}]}]}});
 function screen(){
  const nodes=new Map(),get=s=>{if(!nodes.has(s))nodes.set(s,{innerHTML:'',open:false,addEventListener:(type,fn)=>{get(s).handler=fn;},querySelectorAll:()=>[]});return nodes.get(s);};
- const ctx=vm.createContext({...details,$:get,detailHistories:new Map(),detailDays:90,detailChartMode:'periodic',contributionMode:'cumulative',contributionPage:1,quoteFilter:'all',
+ const ctx=vm.createContext({...details,bondReferenceState,$:get,detailHistories:new Map(),detailDays:90,detailChartMode:'periodic',contributionMode:'cumulative',contributionPage:1,quoteFilter:'all',
   sortMode:'manual',busy:false,holdingsBusy:false,selected:null,reliability:()=>({}),unseen:()=>false,fundTypeClass:()=>'',
   esc:s=>String(s??''),num:(v,d=4)=>Number.isFinite(v)?v.toFixed(d):'—',pct:v=>Number.isFinite(v)?(v>0?'+':'')+(v*100).toFixed(2)+'%':'—',color:()=>'',
   detailHistoryPanel:()=>'<p>图表内容</p>',bondFitPanel:()=>'<p>拟合内容</p>',accuracyContent:()=>'<p>准确性内容</p>'});
  for(const [start,end] of [
-  ['function bondReferenceState(',"let detailTab='overview';"],
+  ['function hasPublishedReturn(',"let detailTab='overview';"],
   ["let detailTab='overview';",'function cardState('],
   ['function cardState(','let cardTimer='],
   ['function calibrationInfo(','let syncOneBusy='],

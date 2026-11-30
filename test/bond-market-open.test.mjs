@@ -1,3 +1,4 @@
+import {bondReferenceState} from '../public/bond-reference-display.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -28,10 +29,10 @@ function screen(reference,clock,overrides={}){
  const RealDate=Date,Clock=class extends RealDate {constructor(...args){super(...(args.length?args:[clock]));}static now(){return RealDate.parse(clock);}};
  const nodes=new Map(),get=s=>{if(!nodes.has(s))nodes.set(s,{innerHTML:'',open:false});return nodes.get(s);};
  const f={bond:true,code:'007542',name:'测试债券基金A',date:target,record:{},navEstimate:{return:null},bondReference:reference,latestNav:{date:'2026-10-21',value:1.1,dailyReturn:0},...overrides};
- const ctx=vm.createContext({estimateLabel,intervalNote,Date:Clock,$:get,Intl,f,sortMode:'manual',busy:false,holdingsBusy:false,reliability:()=>({}),unseen:()=>false,
+ const ctx=vm.createContext({bondReferenceState:f=>bondReferenceState(f,new Clock()),estimateLabel,intervalNote,Date:Clock,$:get,Intl,f,sortMode:'manual',busy:false,holdingsBusy:false,reliability:()=>({}),unseen:()=>false,
   esc:s=>String(s??''),num:v=>Number.isFinite(v)?v.toFixed(4):'—',pct:v=>Number.isFinite(v)?(v*100).toFixed(2)+'%':'—',color:()=>'',fundTypeClass:()=>'',
   observationPanel:()=>'',forecastInputs:()=>null,detailHistories:new Map(),calibrationBadge:()=>'',calibrationTile:()=>'',detailTabs:sections=>sections.map(s=>s.html).join(''),detailHistoryPanel:()=>'',accuracyContent:()=>'',bondFitPanel:()=>'',navPeriodLabel:()=>''});
- vm.runInContext(source.slice(source.indexOf('function bondReferenceState('),source.indexOf("let detailTab='overview';")),ctx);
+ vm.runInContext(source.slice(source.indexOf('function hasPublishedReturn('),source.indexOf("let detailTab='overview';")),ctx);
  ctx.unseen=()=>false;
  vm.runInContext(source.slice(source.indexOf('function cardState('),source.indexOf('let cardTimer=')),ctx);
  vm.runInContext(source.slice(source.indexOf('function renderDetail('),source.indexOf('async function refresh(')),ctx);

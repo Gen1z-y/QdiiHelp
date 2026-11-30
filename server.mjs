@@ -1,3 +1,4 @@
+import {bondReferenceState} from './public/bond-reference-display.js';
 import {navObservation,navEstimate,navSnapshot,observationPlan,previousNavDate,reconcileObservation,planForFund} from './lib/nav-observation.mjs';
 import {PERIOD_VERSION,pendingPublications,marketProgress,publishedPeriod} from './lib/nav-period.mjs';
 import {session} from './lib/calendar.mjs';
@@ -281,18 +282,18 @@ function fundPlan(code,nav=null,now=new Date()){
  return planForFund({code,holding:store.data.holdingsSnapshots?.[code],indexId:indexForFund(profile?.name??''),
   nav:known,rule:store.data.fundValuationRules?.[code]},now);
 }
+function bondDisplayValues(view,target,ownRecords,now=new Date()){
+ const bondReference=usableBondReference(target,store.data.bondRefs?.[view.code]??null,now);
+ const bondComparison=bondComparisonStats(ownRecords,target);
+ const curve=view.record?.bondCurve,blend=view.record?.bondBlend;
+ return {bondReference,bondComparison,
+  ...(blend?.date===target?{bondBlend:blend}:{}),
+  ...(curve?.date===target&&Number.isFinite(curve.return)?{bondCurve:{...curve,preferred:preferBondCurve(curve,bondComparison)}}:{})};
+}
 function decorate(view,history,target){
  const ownRecords=fundRecords(view.code);
- const item={...publicView(view),latestNav:stampLatestNav(view.code,view.latestNav),group:store.data.fundGroups?.[view.code]??'watch',lastSync:store.data.lastHoldingsSync?.items?.find(r=>r.code===view.code)?.status??null,stats:stats(view.code,history.rows,target),history:{count:history.totalCount??history.rows.length,fetchedAt:history.fetchedAt,source:history.source,stale:!!history.stale,error:history.error},bondReference:view.bond?usableBondReference(target,store.data.bondRefs?.[view.code]??null):null};
- if(view.bond){
-  item.bondComparison=bondComparisonStats(ownRecords,target);
-  const blend=view.record?.bondBlend;
-  if(blend?.date===target)item.bondBlend=blend;
-  const curve=view.record?.bondCurve;
-  if(curve?.date===target&&Number.isFinite(curve.return)){
-   item.bondCurve={...curve,preferred:preferBondCurve(curve,item.bondComparison)};
-  }
- }
+ const item={...publicView(view),latestNav:stampLatestNav(view.code,view.latestNav),group:store.data.fundGroups?.[view.code]??'watch',lastSync:store.data.lastHoldingsSync?.items?.find(r=>r.code===view.code)?.status??null,stats:stats(view.code,history.rows,target),history:{count:history.totalCount??history.rows.length,fetchedAt:history.fetchedAt,source:history.source,stale:!!history.stale,error:history.error},bondReference:null};
+ if(view.bond)Object.assign(item,bondDisplayValues(view,target,ownRecords));
  item.recentObservations=Object.entries(ownRecords).filter(([key,r])=>key.slice(7)<view.date&&!session(key.slice(7),'CN').closed&&(r.forecast||r.actual))
   .sort(([a],[b])=>b.localeCompare(a)).slice(0,5).map(([key,r])=>({date:key.slice(7),estimate:navEstimate({date:key.slice(7),record:r}),actual:r.actual?.dailyReturn??null,actualSeenAt:r.firstActualSeenAt??null}));
  item.forecastHistory=forecastHistory(ownRecords,view.code);item.navEstimate=navEstimate(item);
@@ -312,19 +313,46 @@ function decorate(view,history,target){
  item.forecastHistory=item.forecastHistory.filter(r=>!session(r.date,'CN').closed).map(r=>{const estimate=navEstimate({date:r.date,record:store.data.records[view.code+':'+r.date]});return {...r,value:estimate.partial?null:estimate.return};});
  item.stats={...item.stats,pairs:item.stats.pairs.filter(r=>!session(r.date,'CN').closed||Number.isFinite(r.actual)).map(r=>{const estimate=navEstimate({date:r.date,record:store.data.records[view.code+':'+r.date]});return {...r,forecast:estimate.partial?null:estimate.return};})};return item;
 }
-async function snapshot(date){
- if(usePostgres)await Promise.all(store.data.watchlist.map(code=>store.readHistory(code,{recent:true})));
- const items=store.data.watchlist.flatMap(code=>{
-  const known=Object.values(store.data.lastView).filter(v=>v.code===code).sort((a,b)=>(b.checkedAt??'').localeCompare(a.checkedAt??''))[0],plan=date==='auto'&&!known?.bond?fundPlan(code):null,target=date==='auto'?(known?.bond?bondObservation(chinaDate(),known.latestNav?.date).date:plan.target):date;
+function snapshotViews(date,includeUnloaded=false){
+ const attempts=refreshTasks.list().flatMap(run=>run.items??[]);
+ return store.data.watchlist.flatMap(code=>{
+  const known=Object.values(store.data.lastView).filter(v=>v.code===code).sort((a,b)=>(b.checkedAt??'').localeCompare(a.checkedAt??''))[0];
+  const bond=known?.bond??(includeUnloaded&&profileIsBond(code));
+  const plan=date==='auto'&&!bond?fundPlan(code):null;
+  const target=date==='auto'?(bond?bondObservation(chinaDate(),known?.latestNav?.date).date:plan.target):date;
   let view=store.data.lastView[code+':'+target]??(known?(date==='auto'?navSnapshot(known,target,store.data.records[code+':'+target]):known):null);
-  const lastAttempt=refreshTasks.list().flatMap(r=>r.items??[]).find(item=>item.code===code&&item.date===target);
-  if(!view&&!lastAttempt?.error&&!plan?.indexMarketClosed)return [];
+  const lastAttempt=attempts.find(item=>item.code===code&&item.date===target);
+  if(!view&&!lastAttempt?.error&&!plan?.indexMarketClosed&&!includeUnloaded)return [];
   if(!view)view={code,name:store.data.profiles?.[code]?.profile?.name??code,date:target,record:store.data.records[code+':'+target]??{},latestHoldings:store.data.holdingsSnapshots?.[code]??null,modelError:plan?.indexMarketClosed?null:'尚未成功获取数据，请点击刷新数据',index:!!plan?.indexMarketClosed,bond:profileIsBond(code)};
   if(plan)view={...view,plan,asOf:plan.asOf};
   if(lastAttempt?.error)view={...view,error:lastAttempt.error,stale:!!known};
   if(date==='auto'&&known?.bond&&known.latestNav?.date===target&&view.date!==target){const record=store.data.records[code+':'+target]??{};view={...known,date:target,record:{...record,actual:record.actual??known.latestNav}};}
-  const history=savedHistory(code,historyRoot)??{rows:[]};return [{...decorate(view,history,view.date),...(date==='auto'&&view.bond?{domesticClosure:bondObservation(chinaDate(),view.latestNav?.date).closure}:{}),fromSaved:!!known,requestedDate:target}];
- });return {date,items,serverTime:new Date().toISOString(),cached:true,fx:savedDisplayFx(date==='auto'?navObservation():date)};
+  return [{view,fromSaved:!!known,requestedDate:target}];
+ });
+}
+async function snapshot(date){
+ if(usePostgres)await Promise.all(store.data.watchlist.map(code=>store.readHistory(code,{recent:true})));
+ const items=snapshotViews(date).map(({view,fromSaved,requestedDate})=>{
+  const history=savedHistory(view.code,historyRoot)??{rows:[]};
+  return {...decorate(view,history,view.date),...(date==='auto'&&view.bond?{domesticClosure:bondObservation(chinaDate(),view.latestNav?.date).closure}:{}),fromSaved,requestedDate};
+ });
+ return {date,items,serverTime:new Date().toISOString(),cached:true,fx:savedDisplayFx(date==='auto'?navObservation():date)};
+}
+async function trayFunds(){
+ if(usePostgres)await Promise.all(store.data.watchlist.map(code=>store.readHistory(code,{recent:true})));
+ const now=new Date();
+ return {items:snapshotViews('auto',true).map(({view})=>{
+  const estimate=navEstimate(view),actual=publishedPeriod(view.record?.actual);
+  const reference=view.bond&&estimate.return===null?bondReferenceState({
+   ...view,...bondDisplayValues(view,view.date,fundRecords(view.code),now),
+   domesticClosure:bondObservation(chinaDate(now),view.latestNav?.date).closure
+  },now):null;
+  const hasReference=Number.isFinite(reference?.return);
+  return {code:view.code,name:view.name,date:view.date,estimate:estimate.return??reference?.return??null,actual:actual.return,
+   estimateLabel:hasReference?reference.label:null,estimateNote:reference?.message??null,
+   estimateFrom:estimate.return===null?null:estimate.from,estimateTo:hasReference?view.date:estimate.asOf,estimateClosed:estimate.status==='closed',
+   actualFrom:actual.from,actualTo:actual.to};
+ })};
 }
 async function list(...args){
  if(holdingsSyncTask)await holdingsSyncTask;
@@ -647,6 +675,7 @@ async function handleRequest(req,res){
       };
       if(stream)return await streamFunds(res,operation);return send(res,200,await operation(()=>{}));
     }
+    if(url.pathname==='/api/tray/funds'&&req.method==='GET')return send(res,200,await trayFunds());
     if(url.pathname==='/api/funds' && req.method==='GET'){const group=url.searchParams.get('group');if(group&&!['held','watch','bond'].includes(group))return send(res,400,{error:'无效的基金分组'});const date=url.searchParams.get('date')||'auto',target=date==='auto'?'auto':checkDate(date);if(url.searchParams.get('cached')==='1')return send(res,200,await snapshot(target));if(url.searchParams.get('stream')==='1')return await streamFunds(res,progress=>startRefresh({date:target,group,source:'page'},progress).promise,await snapshot(target));return send(res,200,await startRefresh({date:target,group,source:'page'}).promise);}
     if(url.pathname==='/api/recalculate' && req.method==='POST'){
       if(holdingsSyncTask)throw new Error('正在更新基金持仓，请等待完成');
@@ -662,7 +691,7 @@ async function handleRequest(req,res){
     const match=url.pathname.match(/^\/api\/funds\/(\d{6})$/);
     if(match && req.method==='DELETE'){store.remove(match[1]);return send(res,200,{ok:true});}
     if(url.pathname==='/api/health')return send(res,200,{ok:true,app:'qdii-help',storageVersion:usePostgres?4:3,storage:store.backend??'json',build:usePostgres?'postgres-v1':'shared-storage-v3',date:navObservation()});
-    const files={'/':'index.html','/request.js':'request.js','/estimation-rules.mjs':'../lib/estimation-rules.mjs','/global-markets.js':'global-markets.js','/holiday-export.js':'holiday-export.js','/holdings-ui.js':'holdings-ui.js','/app.js':'app.js','/forecast-chart.js':'forecast-chart.js','/forecast-details.js':'forecast-details.js','/history.js':'history.js','/inputs.js':'inputs.js','/style.css':'style.css'};
+    const files={'/':'index.html','/request.js':'request.js','/estimation-rules.mjs':'../lib/estimation-rules.mjs','/global-markets.js':'global-markets.js','/holiday-export.js':'holiday-export.js','/holdings-ui.js':'holdings-ui.js','/app.js':'app.js','/forecast-chart.js':'forecast-chart.js','/forecast-details.js':'forecast-details.js','/bond-reference-display.js':'bond-reference-display.js','/history.js':'history.js','/inputs.js':'inputs.js','/style.css':'style.css'};
     if(req.method!=='GET'||!files[url.pathname])return send(res,404,{error:'页面不存在'});
     const name=files[url.pathname];res.writeHead(200,{'Content-Type':name.endsWith('.html')?'text/html; charset=utf-8':name.endsWith('.css')?'text/css; charset=utf-8':'text/javascript; charset=utf-8','Cache-Control':'no-cache','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'"});
     res.end(fs.readFileSync(path.join(root,'public',name)));

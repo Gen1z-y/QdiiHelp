@@ -45,6 +45,6 @@ try {
     foreach($qdiiImage in $qdiiImages){$qdiiWriter.Write([byte[]]$qdiiImage)}
 } finally { $qdiiWriter.Dispose() }
 $qdiiOutput = Join-Path $qdiiRoot 'QdiiHelp.exe'
-& $qdiiCompiler /nologo /target:winexe /optimize+ /platform:anycpu "/win32icon:$qdiiIconFile" "/out:$qdiiOutput" /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Net.Http.dll /reference:System.Web.Extensions.dll (Join-Path $PSScriptRoot 'TrayApp.cs')
+& $qdiiCompiler /nologo /target:winexe /optimize+ /platform:anycpu "/win32icon:$qdiiIconFile" "/out:$qdiiOutput" /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Net.Http.dll /reference:System.Web.Extensions.dll (Join-Path $PSScriptRoot 'TrayApp.cs') (Join-Path $PSScriptRoot 'FundPanel.cs')
 if ($LASTEXITCODE -ne 0) { throw '托盘程序编译失败。' }
 Write-Output "已生成 $qdiiOutput"
