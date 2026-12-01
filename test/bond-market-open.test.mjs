@@ -110,3 +110,21 @@ test('卡片和详情优先展示新鲜的盘中综合参考，收盘后显示�
   assert.match(html,/历史净值预估/);assert.match(html,/0\.00%/);
  }
 });
+
+
+test('卡片和详情只在同日未公布且缺少其他参考时展示已过期曲线',()=>{
+ const bondCurve={date:target,time:'10:10',return:.0007};
+ for(const html of Object.values(screen(null,at('10:31').toISOString(),{bondCurve}))){
+  assert.match(html,/0.07%/);
+  assert.match(html,/曲线参考已过期/);
+  assert.match(html,/银行间行情截至 10:10/);
+ }
+ for(const clock of [at('10:09').toISOString(),'2026-10-23T10:31:00+08:00']){
+  for(const html of Object.values(screen(null,clock,{bondCurve})))assert.doesNotMatch(html,/0.07%/);
+ }
+ const published={actual:{date:target,value:1.11,dailyReturn:.0012}};
+ for(const html of Object.values(screen(null,at('21:00').toISOString(),{bondCurve,record:published}))){
+  assert.doesNotMatch(html,/0.07%/);
+  assert.match(html,/0.12%/);
+ }
+});

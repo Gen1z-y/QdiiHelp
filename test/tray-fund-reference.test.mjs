@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-test('desktop displays eligible bond references and drops expired intraday values',async()=>{
+test('desktop preserves an expired same-day curve with its timestamp until the target rolls over',async()=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'qdii-tray-reference-'));
  const target='2026-11-30',prior='2026-11-27';
  const codes=['111111','222222','333333'];
@@ -51,9 +51,15 @@ test('desktop displays eligible bond references and drops expired intraday value
   ]);
   now=target+'T21:30:00+08:00';
   const evening=await desktop();
-  assert.deepEqual(evening.map(item=>item.estimate),[.00044,null,.00162]);
-  assert.match(evening[1].estimateNote,/拟合质量不足/);
+  assert.deepEqual(evening.map(item=>item.estimate),[.00044,-.00004,.00162]);
+  assert.match(evening[1].estimateLabel,/已过期/);
+  assert.match(evening[1].estimateNote,/15:52/);
+  assert.equal(evening[1].actual,null);
   assert.equal(evening[2].actual,.001);
+
+  now='2026-12-01T10:00:00+08:00';
+  const nextDay=await desktop();
+  assert.equal(nextDay[1].estimate,null);
  }finally{
   if(app)await app.shutdown();
   globalThis.Date=RealDate;
