@@ -188,8 +188,7 @@ function detailTabs(sections){
  return `<div class="detailTabs" role="tablist" aria-label="详情分区">${sections.map(s=>`<button data-action="view" type="button" role="tab" data-dtab="${s.id}" aria-selected="${s.id===active}">${s.label}</button>`).join('')}</div>`+sections.map(s=>`<section class="detailTabPanel" data-dtabpanel="${s.id}" ${s.id===active?'':'hidden'}>${s.html}</section>`).join('');
 }
 
-function cardState(f){
- const reason=reliability(f);
+function cardState(f,reference){
  if(f.refreshing)return '正在更新预估…';
  if(f.error||f.stale)return f.stale?'刷新异常，保留上次结果':'刷新失败，可重试';
  if(f.record?.actual){
@@ -201,19 +200,51 @@ function cardState(f){
  if(f.navEstimate?.partial)return '阶段预估 · 行情截至 '+(f.navEstimate.asOf??'待更新');
  if(f.navEstimate?.referenceOnly)return '区间参考 · 等待正式基准或估值安排确认';
  if(Number.isFinite(f.navEstimate?.return))return '预估已保存 · 等待公布';
- if(f.bond)return bondReferenceState(f).message;
+ if(f.bond)return reference.message;
  if(/等待.*收盘|盘中|国内休市|休市.*不生成/.test(f.modelError??''))return '等待收盘 / 公布';
- return reason.attention?'暂不可估算 · 详情查看原因':'等待数据更新';
+ return reliability(f).attention?'暂不可估算 · 详情查看原因':'等待数据更新';
 }
 function fundCard(f,index,list,group,query=''){
- const a=f.record?.actual,marketClosed=f.navEstimate?.status==='closed';
+ const actual=f.record?.actual,marketClosed=f.navEstimate?.status==='closed';
  const reference=f.bond?bondReferenceState(f):null;
  const usesReference=!Number.isFinite(f.navEstimate?.return)&&Number.isFinite(reference?.return);
  const value=usesReference?reference.return:f.navEstimate?.return;
- const brief=cardState(f);
+ const status=cardState(f,reference);
+ const estimateCaption=marketClosed?'预估涨跌':usesReference?reference.label:f.refreshing?'预估更新中':
+  f.error&&!Number.isFinite(value)?(f.stale?'刷新异常':'刷新失败'):
+  reference&&!actual&&!Number.isFinite(value)?reference.label:estimateLabel(f);
+ const estimateDetails=[
+  usesReference?reference.message:!actual?status:null,
+  f.navEstimate?.mode==='cumulative'?navPeriodLabel(f.navEstimate,f.date)+'合计':null,
+  usesReference?null:intervalNote(f),f.error??f.modelError
+ ].filter(Boolean).join('\n');
+ const actualCaption=navReturnLabel(actual);
+ const actualDetails=[
+  `${actualCaption} · ${navReturnDate(actual,f.date??'—')}`,
+  actual?status:'待公布',actual?.returnSource?navReturnSourceNote(actual):null,
+  f.latestNav?.date&&f.latestNav.date!==f.date?`最近公布 ${f.latestNav.date} · ${pct(navReturnValue(f.latestNav))}`:null
+ ].filter(Boolean).join('\n');
  const disabled=query||sortMode!=='manual'||busy||holdingsBusy;
  const boundary=step=>group==='watch'&&list[index+step]&&preferredWatchFund(f)!==preferredWatchFund(list[index+step]);
- return `<article class="fundcard ${fundTypeClass(f)}" data-fund-code="${f.code}" data-card-group="${group}">${unseen(f,group)?'<span class="dot" title="上次查看后有新的公布涨跌结果" aria-label="有新公布结果"></span>':''}<div class="cardhead"><button data-action="view" class="fundbtn" data-select="${f.code}">${esc(f.name)}<small>${f.code} · ${f.bond?'债券基金':f.index||f.indexQuote?'指数基金':'按持仓估算'}</small></button><div class="cardActions"><button data-action="update" data-move="${f.code}" data-move-group="${group}" data-step="-1" data-order-disabled="${!!(query||sortMode!=='manual'||index===0||boundary(-1))}" aria-label="上移 ${esc(f.name)}" ${disabled||index===0||boundary(-1)?'disabled':''}>↑</button><button data-action="update" data-move="${f.code}" data-move-group="${group}" data-step="1" data-order-disabled="${!!(query||sortMode!=='manual'||index===list.length-1||boundary(1))}" aria-label="下移 ${esc(f.name)}" ${disabled||index===list.length-1||boundary(1)?'disabled':''}>↓</button><button data-action="delete" class="remove" data-remove="${f.code}">移除</button></div></div><p class="dateStatus">${marketClosed?'对应美东日期':'目标净值日'} · ${esc(f.date??'—')}${f.navEstimate?.mode==='cumulative'?' · '+esc(navPeriodLabel(f.navEstimate,f.date))+'合计':''}</p><div class="navpair dailyOnly"><div><small>${marketClosed?'预估涨跌':usesReference?reference.label:f.refreshing?'预估更新中':reference&&!a&&!Number.isFinite(f.navEstimate?.return)?reference.label:estimateLabel(f)}</small><span class="estimateValue"><strong class="${color(value)}">${marketClosed?estimateLabel(f):pct(value)}</strong>${calibrationBadge(f,value)}</span></div><div><small>${esc(navReturnLabel(a))} · ${esc(navReturnDate(a,f.date??'—'))}</small><strong class="${color(navReturnValue(a))}">${pct(navReturnValue(a))}</strong>${a?.returnSource?'<small>'+esc(navReturnSourceNote(a))+'</small>':''}</div></div>${f.latestNav?.date&&f.latestNav.date!==f.date?'<p class="muted">最近公布 '+esc(f.latestNav.date)+' · '+pct(navReturnValue(f.latestNav))+'</p>':''}${brief?`<p class="cardBrief ${f.error?'error':'muted'}" title="${esc(f.error??f.modelError??'')}">${esc(brief)}</p>`:''}${usesReference&&reference.label==='银行间曲线参考'?'<p class="estimateBasis">基准 '+esc(f.bondCurve.baseDate)+'</p>':intervalNote(f)?'<p class="estimateBasis">'+esc(intervalNote(f))+'</p>':''}${f.pendingPublications?.length?'<p class="pendingCount">待公布 '+f.pendingPublications.length+' 期'+(f.pendingPublications.length>1?' · 详情查看':'')+'</p>':''}</article>`;
+ return `<article class="fundcard ${fundTypeClass(f)}" data-fund-code="${f.code}" data-card-group="${group}">
+  ${unseen(f,group)?'<span class="dot" title="上次查看后有新的公布涨跌结果" aria-label="有新公布结果"></span>':''}
+  <div class="cardhead">
+   <button data-action="view" class="fundbtn" data-select="${f.code}" title="${esc(f.name)}"><span class="fundName">${esc(f.name)}</span><small>${f.code} · ${f.bond?'债券基金':f.index||f.indexQuote?'指数基金':'按持仓估算'}</small></button>
+   <div class="cardActions">
+    <button data-action="update" data-move="${f.code}" data-move-group="${group}" data-step="-1" data-order-disabled="${!!(query||sortMode!=='manual'||index===0||boundary(-1))}" aria-label="上移 ${esc(f.name)}" ${disabled||index===0||boundary(-1)?'disabled':''}>↑</button>
+    <button data-action="update" data-move="${f.code}" data-move-group="${group}" data-step="1" data-order-disabled="${!!(query||sortMode!=='manual'||index===list.length-1||boundary(1))}" aria-label="下移 ${esc(f.name)}" ${disabled||index===list.length-1||boundary(1)?'disabled':''}>↓</button>
+    <button data-action="delete" class="remove" data-remove="${f.code}">移除</button>
+   </div>
+  </div>
+  <p class="dateStatus">${marketClosed?'对应美东日期':'目标净值日'} · ${esc(f.date??'—')}</p>
+  <div class="navpair dailyOnly">
+   <div title="${esc(estimateDetails)}">
+    <small>${esc(estimateCaption)}</small>
+    <span class="estimateValue"><strong class="${color(value)}${marketClosed?' estimateClosed':''}">${marketClosed?estimateLabel(f):pct(value)}</strong>${calibrationBadge(f,value)}</span>
+   </div>
+   <div title="${esc(actualDetails)}"><small>${esc(actualCaption)}</small><strong class="${color(navReturnValue(actual))}">${pct(navReturnValue(actual))}</strong></div>
+  </div>
+ </article>`;
 }
 let cardTimer=null;const pendingCards=new Set();
 function queueCardUpdate(code){pendingCards.add(code);if(cardTimer===null)cardTimer=setTimeout(flushCardUpdates,80);}

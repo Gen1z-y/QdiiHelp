@@ -59,3 +59,19 @@ test('无有效预估、少于10次或模型不符时不展示校准，零值有
  }
  const f=fixture();f.navEstimate.return=0;f.stats.groups[0].windows[0].bias=0;assert.match(s.card(f),/校准 0\.00%/);
 });
+test('各类基金卡片精简为日期和涨跌，说明和估值区间仍可查看',()=>{
+ const s=screen();
+ for(const type of ['stock','index','bond']){
+  const f=fixture();
+  f.index=type==='index';
+  f.bond=type==='bond';
+  f.pendingPublications=[{date:f.date,from:f.navEstimate.from,asOf:f.date,return:.0133}];
+  const html=s.card(f);
+  assert.doesNotMatch(html,/class="(?:cardBrief|estimateBasis|pendingCount)|<p class="muted">最近公布/);
+  assert.match(html,/<p class="dateStatus"[^>]*>目标净值日 · 2026-10-21/);
+  assert.ok(html.includes('<small>正式涨跌</small>'));
+  assert.match(html,/title="正式涨跌 · 2026-10-21/);
+  assert.match(html,/基准 2026-10-20/);
+  assert.ok(html.includes('校准 +1.60%'));
+ }
+});
