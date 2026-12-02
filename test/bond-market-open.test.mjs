@@ -112,19 +112,40 @@ test('卡片和详情优先展示新鲜的盘中综合参考，收盘后显示�
 });
 
 
-test('卡片和详情只在同日未公布且缺少其他参考时展示已过期曲线',()=>{
- const bondCurve={date:target,time:'10:10',return:.0007};
+test('公布后保留此前同一净值区间的曲线参考，并继续阻止跨日沿用',()=>{
+ const bondCurve={date:target,baseDate:'2026-10-21',time:'10:10',return:.0007};
  for(const html of Object.values(screen(null,at('10:31').toISOString(),{bondCurve}))){
-  assert.match(html,/0.07%/);
+  assert.match(html,/0\.07%/);
   assert.match(html,/曲线参考已过期/);
   assert.match(html,/银行间行情截至 10:10/);
  }
  for(const clock of [at('10:09').toISOString(),'2026-10-23T10:31:00+08:00']){
-  for(const html of Object.values(screen(null,clock,{bondCurve})))assert.doesNotMatch(html,/0.07%/);
+  for(const html of Object.values(screen(null,clock,{bondCurve})))assert.doesNotMatch(html,/0\.07%/);
  }
- const published={actual:{date:target,value:1.11,dailyReturn:.0012}};
- for(const html of Object.values(screen(null,at('21:00').toISOString(),{bondCurve,record:published}))){
-  assert.doesNotMatch(html,/0.07%/);
-  assert.match(html,/0.12%/);
+ const published={actual:{date:target,previousDate:'2026-10-21',value:1.11,dailyReturn:.0012}};
+ for(const html of Object.values(screen(null,at('21:00').toISOString(),{record:{...published,bondCurve}}))){
+  assert.match(html,/0\.07%/);
+  assert.match(html,/封存参考/);
+  assert.match(html,/0\.12%/);
+ }
+ for(const invalid of [{...bondCurve,date:'2026-10-21'},{...bondCurve,baseDate:'2026-10-20'}]){
+  for(const html of Object.values(screen(null,at('21:00').toISOString(),{record:{...published,bondCurve:invalid}}))){
+   assert.doesNotMatch(html,/0\.07%|封存参考/);
+  }
+ }
+});
+
+test('正式涨跌与已保存的零值指数参考并排显示，收盘预估优先',()=>{
+ const record={actual:{date:target,previousDate:'2026-10-21',value:1.11,dailyReturn:.0012},
+  bondIndexReference:{date:target,baseDate:'2026-10-21',capturedAt:target+'T18:36:00+08:00',return:0}};
+ const clock=at('21:00').toISOString();
+ for(const html of Object.values(screen(null,clock,{record}))){
+  assert.match(html,/0\.00%/);
+  assert.match(html,/封存参考/);
+  assert.match(html,/0\.12%/);
+ }
+ for(const html of Object.values(screen(null,clock,{record,navEstimate:{return:.0008}}))){
+  assert.match(html,/0\.08%/);
+  assert.doesNotMatch(html,/封存参考/);
  }
 });

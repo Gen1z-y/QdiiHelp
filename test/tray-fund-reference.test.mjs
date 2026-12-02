@@ -15,7 +15,7 @@ test('desktop preserves an expired same-day curve with its timestamp until the t
  const records={
   ['111111:'+target]:{actual},
   ['222222:'+target]:{bondCurve:{date:target,time:'15:52',baseDate:prior,return:-.00004}},
-  ['333333:'+target]:{actual}
+  ['333333:'+target]:{actual,bondCurve:{date:target,time:'16:35',baseDate:prior,return:.0007}}
  };
  const lastView=Object.fromEntries(codes.map(code=>[code+':'+target,{
   code,name:'模拟基金 '+code,bond:true,date:target,asOf:target,record:records[code+':'+target],
@@ -47,15 +47,16 @@ test('desktop preserves an expired same-day curve with its timestamp until the t
   assert.deepEqual(daytime.map(({code,estimate,estimateLabel})=>[code,estimate,estimateLabel]),[
    ['111111',.00044,'指数拟合参考'],
    ['222222',-.00004,'银行间曲线参考'],
-   ['333333',.00162,'低可信参考']
+   ['333333',.0007,'封存参考']
   ]);
   now=target+'T21:30:00+08:00';
   const evening=await desktop();
-  assert.deepEqual(evening.map(item=>item.estimate),[.00044,-.00004,.00162]);
+  assert.deepEqual(evening.map(item=>item.estimate),[.00044,-.00004,.0007]);
   assert.match(evening[1].estimateLabel,/已过期/);
   assert.match(evening[1].estimateNote,/15:52/);
   assert.equal(evening[1].actual,null);
   assert.equal(evening[2].actual,.001);
+  assert.match(evening[2].estimateNote,/16:35/);
 
   now='2026-12-01T10:00:00+08:00';
   const nextDay=await desktop();

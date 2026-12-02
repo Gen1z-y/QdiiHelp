@@ -1,4 +1,4 @@
-import {bondReferenceState} from './bond-reference-display.js';
+import {bondReferenceState} from './bond-reference-display.js?v=20261202-sealed-reference';
 import {requestJson,readLines,mountOperations,refreshSummary,refreshFailureNotice} from './request.js?v=20261124-refresh-result';
 import {reliability,reliabilityPanel,bondErrorPanel} from './forecast-details.js?v=20261127-bond-estimates';
 import {pageRows,pagination,holdingsRows,holdingsResultRow,holdingsReadState,holdingsComparison,holdingsAnnouncementLinks,holdingsDateSummary,holdingsUpdatedFunds} from './holdings-ui.js?v=20261113-holdings-list';
@@ -396,7 +396,11 @@ function bondFitPanel(f){
 function detailHistoryPanel(f){
  const history=detailHistories.get(f.code);
  const published=[f.record?.actual,f.latestNav].filter(r=>r?.date&&r.date<=f.date);
- return detailHistoryChart(f.stats?.pairs??[],detailDays,detailChartMode,history?.rows??[],published,f.stages??[])+(history?.stale?'<p class="note">历史下载未完成，当前展示已有缓存：'+esc(history.error)+'</p>':'');
+ const saved=f.bondReferenceHistory??[];
+ const savedReferences=saved.length?'<details open><summary>封存参考</summary><div class="tablewrap"><table><thead><tr><th>净值日期</th><th>封存参考</th><th>公布涨跌</th><th>参考来源</th></tr></thead><tbody>'
+  +saved.map(row=>'<tr><td>'+esc(row.date)+'</td><td class="'+color(row.return)+'">'+pct(row.return)+'</td><td class="'+color(row.actual)+'">'+pct(row.actual)+'</td><td>'+esc(row.message)+'</td></tr>').join('')
+  +'</tbody></table></div></details>':'';
+ return detailHistoryChart(f.stats?.pairs??[],detailDays,detailChartMode,history?.rows??[],published,f.stages??[])+savedReferences+(history?.stale?'<p class="note">历史下载未完成，当前展示已有缓存：'+esc(history.error)+'</p>':'');
 }
 function renderDetail(f) {
   if(f&&detailHistories.has(f.code))f={...f,stats:detailHistories.get(f.code).stats};

@@ -1,4 +1,4 @@
-import {bondReferenceState} from './public/bond-reference-display.js';
+import {bondReferenceState,sealedBondReference} from './public/bond-reference-display.js';
 import {navObservation,navEstimate,navSnapshot,observationPlan,previousNavDate,reconcileObservation,planForFund} from './lib/nav-observation.mjs';
 import {PERIOD_VERSION,pendingPublications,marketProgress,publishedPeriod} from './lib/nav-period.mjs';
 import {session} from './lib/calendar.mjs';
@@ -179,7 +179,7 @@ async function update(code,targetDate,{force=false,onStage=()=>{},onOfficial=()=
         &&!holdingsChanged(h,previous.latestHoldings)&&JSON.stringify(profile.allocation)===JSON.stringify(previous.allocation)){
         const view={...previous,latestNav:initialLatest,checkedAt:new Date().toISOString()};store.data.lastView[key]=view;store.deferSave();return view;
       }
-      let candidate=null,analysis=null,modelError=null,challenger=null,challengerError=null,quality=null,bondHoldingsInfo=null;
+      let candidate=null,analysis=null,modelError=null,challenger=null,challengerError=null,quality=null,bondHoldingsInfo=null,bondIndexReference=null;
       if(profile.bond){
         // The bond fit only becomes a forecast after the CN close confirms the
         // index bar; intraday values stay a display reference (bondRefs).
@@ -189,7 +189,14 @@ async function update(code,targetDate,{force=false,onStage=()=>{},onOfficial=()=
           try{
             const fit=await bondFitForecast(targetDate,{history:savedHistory(code,historyRoot)??{rows:[]},nav,holdings:bondHoldingsInfo,name:profile.name,base,reference:(date,options)=>inputs?inputs.bond(code,date,()=>bondReference(date,options)):bondReference(date,options)});
             if(fit.candidate){candidate=fit.candidate;analysis={...candidate,diagnostic:true};modelError=null;}
-            else modelError=fit.unavailable??'债基拟合预估暂不可用';
+            else{
+              modelError=fit.unavailable??'债基拟合预估暂不可用';
+              const capturedAt=new Date(),ref=fit.ref;
+              if(targetDate===chinaDate(capturedAt)&&!old?.forecast&&ref?.indexDate===targetDate&&!ref.carried&&Number.isFinite(ref.return)){
+                bondIndexReference={date:targetDate,baseDate:base.date,return:ref.return,capturedAt:capturedAt.toISOString(),
+                  lowConfidence:ref.adaptive?.status==='unreliable'};
+              }
+            }
           }catch(e){modelError='债基拟合预估失败：'+e.message;}
         }
       }
@@ -230,7 +237,7 @@ async function update(code,targetDate,{force=false,onStage=()=>{},onOfficial=()=
       }
       // Recheck before snapshotting: an actual observed during collection must win.
       onStage('计算预估并核对最新净值');
-      const latest=candidate && !actual?await navs(code,true):nav;
+      const latest=(candidate||bondIndexReference)&&!actual?await navs(code,true):nav;
       check();
       const published=latest.find(n=>n.date===targetDate)??actual;
       const publishedPreviousDate=latest.find(n=>n.date<targetDate)?.date;
@@ -240,6 +247,8 @@ async function update(code,targetDate,{force=false,onStage=()=>{},onOfficial=()=
       const reviseHoldings=syncHoldingsForecast&&forecastHoldingsChanged(old?.forecast,h);
       const keepObservation=preserveHistory&&Number.isFinite(old?.actual?.dailyReturn)&&!old.actual.returnSource||plan?.indexMarketClosed&&!published;
       const record=keepObservation?old??{}:{...old,...reconcileObservation(old,old?.actual?null:candidate,published?{...published,previousDate:publishedPreviousDate}:null,now,{target:targetDate,asOf,reviseHoldings})};
+      // Keep the reference for comparison without treating it as a scored forecast.
+      if(bondIndexReference&&!record.actual&&!record.forecast)record.bondIndexReference=bondIndexReference;
       const revised=record.forecastRevisedAt===now&&record.forecast!==old?.forecast;
       if(!profile.bond&&!published&&!old?.actual&&!old?.sealedAt&&blocksStockModel({indexId,nonStock,holdingsDate:h.asOf,date})){
         if(record.forecast){record.rejectedForecasts??=[];record.rejectedForecasts.push({forecast:record.forecast,reason:modelError,invalidatedAt:now});record.forecast=null;record.firstForecastAt=null;}
@@ -293,7 +302,15 @@ function bondDisplayValues(view,target,ownRecords,now=new Date()){
 function decorate(view,history,target){
  const ownRecords=fundRecords(view.code);
  const item={...publicView(view),latestNav:stampLatestNav(view.code,view.latestNav),group:store.data.fundGroups?.[view.code]??'watch',lastSync:store.data.lastHoldingsSync?.items?.find(r=>r.code===view.code)?.status??null,stats:stats(view.code,history.rows,target),history:{count:history.totalCount??history.rows.length,fetchedAt:history.fetchedAt,source:history.source,stale:!!history.stale,error:history.error},bondReference:null};
- if(view.bond)Object.assign(item,bondDisplayValues(view,target,ownRecords));
+ if(view.bond){
+  Object.assign(item,bondDisplayValues(view,target,ownRecords));
+  item.bondReferenceHistory=Object.entries(ownRecords).flatMap(([key,record])=>{
+   const date=key.slice(7);
+   const reference=date<=view.date?sealedBondReference(record,date):null;
+   if(!reference||Number.isFinite(navEstimate({date,record}).return))return [];
+   return [{...reference,date,actual:publishedPeriod(record.actual).return}];
+  }).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,30);
+ }
  item.recentObservations=Object.entries(ownRecords).filter(([key,r])=>key.slice(7)<view.date&&!session(key.slice(7),'CN').closed&&(r.forecast||r.actual))
   .sort(([a],[b])=>b.localeCompare(a)).slice(0,5).map(([key,r])=>({date:key.slice(7),estimate:navEstimate({date:key.slice(7),record:r}),actual:r.actual?.dailyReturn??null,actualSeenAt:r.firstActualSeenAt??null}));
  item.forecastHistory=forecastHistory(ownRecords,view.code);item.navEstimate=navEstimate(item);
