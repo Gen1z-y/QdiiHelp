@@ -7,7 +7,7 @@ import path from 'node:path';
 test('desktop preserves an expired same-day curve with its timestamp until the target rolls over',async()=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'qdii-tray-reference-'));
  const target='2026-11-30',prior='2026-11-27';
- const codes=['111111','222222','333333'];
+ const codes=['111111','222222','333333','444444'];
  process.env.PORT='0';
  process.env.QDII_STORAGE='json';
  process.env.QDII_DATA_FILE=path.join(root,'state.json');
@@ -15,14 +15,22 @@ test('desktop preserves an expired same-day curve with its timestamp until the t
  const records={
   ['111111:'+target]:{actual},
   ['222222:'+target]:{bondCurve:{date:target,time:'15:52',baseDate:prior,return:-.00004}},
-  ['333333:'+target]:{actual,bondCurve:{date:target,time:'16:35',baseDate:prior,return:.0007}}
+  ['333333:'+target]:{actual,bondCurve:{date:target,time:'16:35',baseDate:prior,return:.0007}},
+  ['444444:'+target]:{
+   bondCurve:{method:'bond-curve-v1',date:target,baseDate:prior,time:'15:52',return:.0008},
+   bondBlend:{date:target,baseDate:prior,time:'15:53',return:.0009},
+   bondIndexReference:{date:target,baseDate:prior,capturedAt:target+'T07:54:00Z',return:.001},
+   bondPartialCurve:{date:target,baseDate:prior,time:'15:53',return:.00015,coverage:.36,partial:true}
+  }
  };
  const lastView=Object.fromEntries(codes.map(code=>[code+':'+target,{
   code,name:'模拟基金 '+code,bond:true,date:target,asOf:target,record:records[code+':'+target],
   latestNav:{date:prior,value:1},checkedAt:target+'T08:00:00Z'
  }]));
  const reference=value=>({indexDate:target,return:value,factors:['000012','000013','000832'].map(symbol=>({symbol,date:target,dayReturn:0}))});
- fs.writeFileSync(process.env.QDII_DATA_FILE,JSON.stringify({version:1,watchlist:codes,records,lastView,bondRefs:{
+ fs.writeFileSync(process.env.QDII_DATA_FILE,JSON.stringify({version:1,watchlist:codes,records,lastView,
+  bondHoldingsSnapshots:{'444444':{disclosures:[{schema:1,asOf:'2026-09-30',publishedAt:'2026-10-27',stockWeight:0,
+   categories:{government:10,financial:90,policy:90,convertible:0,total:100}}]}},bondRefs:{
   '111111':reference(.00044),
   '222222':{return:null,unavailable:'拟合质量不足（R² 0.21）'},
   '333333':{...reference(.00162),adaptive:{status:'unreliable'}}
@@ -45,14 +53,22 @@ test('desktop preserves an expired same-day curve with its timestamp until the t
   }
   const daytime=await desktop();
   assert.deepEqual(daytime.map(({code,estimate,estimateLabel})=>[code,estimate,estimateLabel]),[
-   ['111111',.00044,'指数拟合参考'],
-   ['222222',-.00004,'银行间曲线参考'],
-   ['333333',.0007,'封存参考']
+   ['111111',.00044,null],
+   ['222222',-.00004,null],
+   ['333333',.0007,null],
+   ['444444',.00015,null]
   ]);
+  assert.match(daytime[0].estimateNote,/^指数拟合参考/);
+  assert.match(daytime[1].estimateNote,/^银行间曲线参考/);
+  assert.match(daytime[2].estimateNote,/^封存参考/);
+  assert.match(daytime[3].estimateNote,/^局部曲线 · 36%/);
   now=target+'T21:30:00+08:00';
   const evening=await desktop();
-  assert.deepEqual(evening.map(item=>item.estimate),[.00044,-.00004,.0007]);
-  assert.match(evening[1].estimateLabel,/已过期/);
+  assert.deepEqual(evening.map(item=>item.estimate),[.00044,-.00004,.0007,.00015]);
+  assert.equal(evening[1].estimateLabel,null);
+  assert.match(evening[1].estimateNote,/已过期/);
+  assert.match(evening[3].estimateNote,/已过期/);
+  assert.equal(evening[3].estimateFrom,prior);
   assert.match(evening[1].estimateNote,/15:52/);
   assert.equal(evening[1].actual,null);
   assert.equal(evening[2].actual,.001);

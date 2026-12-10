@@ -31,7 +31,7 @@ test('银行间曲线必须匹配目标日、请求分钟并有有效双边报�
 });
 
 test('逐基金使用期限、披露权重和前一日正式净值，缺关键曲线时留空',()=>{
- const asOf='2026-09-30',categories={government:20,financial:20,policy:10,corporate:5,commercialPaper:0,mtn:55,cd:10,other:0,total:110,convertible:0};
+ const asOf='2026-09-30',categories={government:20,financial:10,policy:10,corporate:0,commercialPaper:0,mtn:85,cd:0,other:0,total:115,convertible:0};
  const holdings={asOf,rows:[{code:'2600002',name:'26超长特别国债02',weight:20}],disclosures:[{schema:1,asOf,publishedAt:'2026-10-27',stockWeight:0,categories}]};
  const rows=[];
  for(let date=previous;rows.length<15;date=previousNavDate(date))rows.push({date,previousDate:previousNavDate(date),dailyReturn:.0001});
@@ -53,6 +53,41 @@ test('逐基金使用期限、披露权重和前一日正式净值，缺关键�
  assert.equal(estimateBondCurve(target,{...args,base:{...args.base,provisional:true}}),null);
  assert.equal(estimateBondCurve(target,{...args,curves:{...curves,government:{...government,20:null,30:null}}}),null);
  assert.equal(estimateBondCurve(target,{...args,curves:{government}}),null);
+});
+
+test('中票行情不代替银行债、企业债、短融或存单，直接覆盖不足时暂停曲线参考',()=>{
+ const asOf='2026-09-30';
+ const rows=[];
+ for(let date=previous;rows.length<15;date=previousNavDate(date))rows.push({date,previousDate:previousNavDate(date),dailyReturn:.0001});
+ const snapshot=categories=>({disclosures:[{schema:1,asOf,publishedAt:'2026-10-27',stockWeight:0,categories:{
+  government:0,financial:0,policy:0,corporate:0,commercialPaper:0,mtn:0,cd:0,other:0,total:100,convertible:0,...categories}}]});
+ const args={history:{rows},base:{date:previous,value:1},time:'16:56',curves:{mtn:{.5:-.0001,1:-.0001,2:-.0001,3:-.0001,5:-.0001}}};
+ const partialArgs={...args,holdings:snapshot({mtn:35,financial:42,corporate:8,commercialPaper:5,cd:10})};
+ assert.equal(estimateBondCurve(target,partialArgs),null);
+ const partial=estimateBondCurve(target,{...partialArgs,allowPartial:true});
+ assert.equal(partial.partial,true);
+ assert.equal(partial.coverage,.35);
+ assert.deepEqual(partial.contributions.map(x=>x.name),['中票']);
+ assert.equal(partial.return,partial.contributions[0].return);
+ assert.equal(partial.carry,undefined);
+ assert.equal(estimateBondCurve(target,{...partialArgs,curves:{},allowPartial:true}),null);
+ const fit=estimateBondCurve(target,{...args,holdings:snapshot({mtn:85,financial:4,corporate:4,commercialPaper:3,cd:4})});
+ assert.equal(fit.coverage,.85);
+ assert.deepEqual(fit.contributions.map(x=>x.name),['中票']);
+ assert.equal(fit.return,fit.carry+fit.contributions[0].return);
+});
+
+test('新的直接行情曲线只使用同版本的公布前对照样本',()=>{
+ const records={};
+ for(let date=previous,i=0;i<16;date=previousNavDate(date),i++){
+  const record={};records['007740:'+date]=record;
+  const method=i===0?'bond-curve-v3':'bond-curve-v1';
+  captureBondComparison(record,{date,time:'14:28',now:new Date(date+'T14:30:00+08:00'),curve:{method,return:.0002},baseline:{return:.0009}});
+  record.actual={date,previousDate:previousNavDate(date),dailyReturn:.0001};
+  record.firstActualSeenAt=date+'T20:00:00+08:00';
+ }
+ assert.equal(bondComparisonStats(records,target,'bond-curve-v3').afternoon.pairs,1);
+ assert.equal(bondComparisonStats(records,target,'bond-curve-v1').afternoon.pairs,15);
 });
 
 test('分期限候选按银行间曲线同次样本前推验证，旧记录和其他披露期不计入',()=>{

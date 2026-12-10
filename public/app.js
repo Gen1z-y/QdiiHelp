@@ -1,4 +1,4 @@
-import {bondReferenceState} from './bond-reference-display.js?v=20261202-sealed-reference';
+import {bondReferenceState} from './bond-reference-display.js?v=20261210-bond-partial';
 import {requestJson,readLines,mountOperations,refreshSummary,refreshFailureNotice} from './request.js?v=20261124-refresh-result';
 import {reliability,reliabilityPanel,bondErrorPanel} from './forecast-details.js?v=20261127-bond-estimates';
 import {pageRows,pagination,holdingsRows,holdingsResultRow,holdingsReadState,holdingsComparison,holdingsAnnouncementLinks,holdingsDateSummary,holdingsUpdatedFunds} from './holdings-ui.js?v=20261113-holdings-list';
@@ -209,6 +209,7 @@ function fundCard(f,index,list,group,query=''){
  const reference=f.bond?bondReferenceState(f):null;
  const usesReference=!Number.isFinite(f.navEstimate?.return)&&Number.isFinite(reference?.return);
  const value=usesReference?reference.return:f.navEstimate?.return;
+ const partial=usesReference&&reference.partial;
  const status=cardState(f,reference);
  const estimateCaption=marketClosed?'预估涨跌':usesReference?reference.label:f.refreshing?'预估更新中':
   f.error&&!Number.isFinite(value)?(f.stale?'刷新异常':'刷新失败'):
@@ -240,7 +241,7 @@ function fundCard(f,index,list,group,query=''){
   <div class="navpair dailyOnly">
    <div title="${esc(estimateDetails)}">
     <small>${esc(estimateCaption)}</small>
-    <span class="estimateValue"><strong class="${color(value)}${marketClosed?' estimateClosed':''}">${marketClosed?estimateLabel(f):pct(value)}</strong>${calibrationBadge(f,value)}</span>
+    <span class="estimateValue"><strong class="${color(value)}${marketClosed?' estimateClosed':''}">${marketClosed?estimateLabel(f):pct(value)}</strong>${partial?'':calibrationBadge(f,value)}</span>
    </div>
    <div title="${esc(actualDetails)}"><small>${esc(actualCaption)}</small><strong class="${color(navReturnValue(actual))}">${pct(navReturnValue(actual))}</strong></div>
   </div>
@@ -379,9 +380,9 @@ function bondFitPanel(f){
  const blendDetails=blend?.validation?'<p class="muted">盘中综合参考取指数拟合与银行间曲线等权平均。同一时段已核对 '+num(blend.validation.pairs,0)+' 日，平均绝对误差 '+num(blend.validation.mae*100,3)+' 个百分点。</p>':'';
  const curve=f.bondCurve;
  const tenorDetails=curve?.validation?'<p class="muted">盘中采用'+esc(curve.tenorLabel)+'曲线 · 已核对同一披露期、同一时段 '+num(curve.validation.pairs,0)+' 日 · 平均绝对误差 '+num(curve.validation.candidate.mae*100,4)+'，原曲线 '+num(curve.validation.legacy.mae*100,4)+' 个百分点。</p>':'';
- const curveDetails=curve?'<p class="muted">'+esc(curve.date)+' '+esc(curve.time)+' 银行间曲线参考 '+bp(curve.return)+' · 同券种及近似券种覆盖 '+num(curve.coverage*100,1)+'% · 同类曲线覆盖 '+num(curve.directCoverage*100,1)+'% · '+(curve.preferred?'该时段已通过与指数参考的误差比较':'该时段指数参考可用时优先展示指数值')+'</p>'+tenorDetails:'';
- const reason=src?.adaptive?.reason??(!bh?.disclosures?.length?'尚未取得季度券种配置，请在基金持仓中同步；当前沿用原三指数模型':'');
- const explanation=v2?'结合目标日前已公布的季度券种配置，用分期限国债、政策金融债、金融信用债、中票和存单财富指数拟合。按净值占比约束暴露，保留超过100%的债券敞口，以非负岭回归稳定系数，并比较不同滚动窗口。财富指数已含利息，不重复添加票息。':'当前采用原国债、企债、转债三指数拟合；持仓约束候选缺数据或未通过验证时保留原模型。截距包含未被指数解释的平均收益，不能视作单独票息。';
+ const curveDetails=curve?'<p class="muted">'+esc(curve.date)+' '+esc(curve.time)+' 银行间曲线参考 '+bp(curve.return)+' · 同类曲线覆盖 '+num(curve.directCoverage*100,1)+'% · '+(curve.preferred?'该时段已通过与指数参考的误差比较':'该时段指数参考可用时优先展示指数值')+'</p>'+tenorDetails:'';
+ const reason=r?.proxyMismatch?r.unavailable:src?.adaptive?.reason??(!bh?.disclosures?.length?'尚未取得季度券种配置，请在基金持仓中同步；当前沿用原三指数模型':'');
+ const explanation=v2?'结合目标日前已公布的季度券种配置，用分期限国债、政策金融债、金融信用债、中票和存单财富指数拟合。按净值占比约束暴露，保留超过100%的债券敞口，以非负岭回归稳定系数，并比较不同滚动窗口。财富指数已含利息，不重复添加票息。':'原模型用国债、企债、转债三指数拟合。纯债基金的主要券种缺少对应指数时，原模型需要通过近30日逐日误差验证才能继续使用。截距包含未被指数解释的平均收益，不能视作单独票息。';
  const modelDetails='<h3>拟合说明 · '+(method==='bond-fit-v4'?'超长债配置模型':method==='bond-fit-v3'?'稳定组合模型':v2?'持仓约束模型':'原三指数模型')+'</h3>'+blendDetails+curveDetails+'<p class="muted">'+explanation+' 样本至少60个且R²不低于0.3；新候选还须通过最近30日逐日验证的总体、近期及较大误差门槛。盘中仅参考，收盘确认后才封存，正式公布后分模型统计。季度持仓有滞后，历史验证不保证未来效果。</p>'+
   (reason?'<p class="note">'+esc(reason)+'</p>':'')+
   (d?'<p class="muted">本次配置依据：'+esc(d.asOf)+' 季报，'+esc(d.publishedAt)+' 公布；债券占净值 '+num(d.categories?.total,2)+'%。</p>':'')+
@@ -410,10 +411,11 @@ function renderDetail(f) {
    const reference=bondReferenceState(f);
    const usesReference=!Number.isFinite(est?.return)&&Number.isFinite(reference.return);
    const shownReturn=usesReference?reference.return:est?.return;
+   const partial=usesReference&&reference.partial;
    const tag=usesReference?'<sup class="intradayTag">'+esc(reference.label)+'</sup>':'';
    const status=usesReference?reference.message:a?'已公布，可核对':Number.isFinite(est?.return)?(f.record?.sealedAt?'已封存 · 等公布':'收盘后预估'):reference.message;
    const overview=`<div class="detailsummary">
-    <div class="tile"><small>${esc(navPeriodLabel(est,f.date))}${f.record?.forecast?.model?.method==='bond-nav-median-v1'?' · '+esc(estimateLabel(f)):est?.mode==='cumulative'?'合计预估':'预估'}${tag}</small><strong class="${color(shownReturn)}">${pct(shownReturn)}</strong>${calibrationBadge(f,shownReturn)}<small>${esc(status)}</small></div>
+    <div class="tile"><small>${esc(navPeriodLabel(est,f.date))}${partial?'':f.record?.forecast?.model?.method==='bond-nav-median-v1'?' · '+esc(estimateLabel(f)):est?.mode==='cumulative'?'合计预估':'预估'}${tag}</small><strong class="${color(shownReturn)}">${pct(shownReturn)}</strong>${partial?'':calibrationBadge(f,shownReturn)}<small>${esc(status)}</small></div>
     ${officialReturnTile(f)}
     <div class="tile"><small>最新公布 · ${esc(f.latestNav?.date??'—')}</small><strong class="${color(navReturnValue(f.latestNav))}">${pct(navReturnValue(f.latestNav))}</strong></div>
    </div>`;

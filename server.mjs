@@ -43,10 +43,10 @@ import {estimateMarket,reconcile,previousWeekday,validDate,chinaDate} from './li
 import {quoteDateMatches,marketId,marketStatus} from './lib/calendar.mjs';
 import {pruneOldObservations} from './lib/retention.mjs';
 import {replaySealedForecasts} from './lib/replay-audit.mjs';
-import {bondReference,usableBondReference} from './lib/bond-reference.mjs';
+import {bondReference,checkLegacyBondProxy,usableBondReference} from './lib/bond-reference.mjs';
 import {bondFitForecast} from './lib/bond-forecast.mjs';
 import {bondCurveTime,loadBondCurves} from './lib/bond-curves.mjs';
-import {blendBondReference,bondComparisonStats,captureBondComparison,captureBondTenors,estimateBondCurve,estimateBondTenors,preferBondCurve,selectBondTenor} from './lib/bond-intraday.mjs';
+import {BOND_CURVE_MODEL,blendBondReference,bondComparisonStats,captureBondComparison,captureBondTenors,estimateBondCurve,estimateBondTenors,preferBondCurve,selectBondTenor} from './lib/bond-intraday.mjs';
 import {mergeBondHolding} from './lib/bond-disclosure.mjs';
 const root=path.dirname(fileURLToPath(import.meta.url));
 const usePostgres=process.env.QDII_STORAGE==='postgres'||!process.env.QDII_DATA_FILE;
@@ -194,7 +194,7 @@ async function update(code,targetDate,{force=false,onStage=()=>{},onOfficial=()=
               const capturedAt=new Date(),ref=fit.ref;
               if(targetDate===chinaDate(capturedAt)&&!old?.forecast&&ref?.indexDate===targetDate&&!ref.carried&&Number.isFinite(ref.return)){
                 bondIndexReference={date:targetDate,baseDate:base.date,return:ref.return,capturedAt:capturedAt.toISOString(),
-                  lowConfidence:ref.adaptive?.status==='unreliable'};
+                  method:ref.method,reliability:ref.reliability,lowConfidence:ref.adaptive?.status==='unreliable'};
               }
             }
           }catch(e){modelError='债基拟合预估失败：'+e.message;}
@@ -292,12 +292,18 @@ function fundPlan(code,nav=null,now=new Date()){
   nav:known,rule:store.data.fundValuationRules?.[code]},now);
 }
 function bondDisplayValues(view,target,ownRecords,now=new Date()){
- const bondReference=usableBondReference(target,store.data.bondRefs?.[view.code]??null,now);
- const bondComparison=bondComparisonStats(ownRecords,target);
- const curve=view.record?.bondCurve,blend=view.record?.bondBlend;
- return {bondReference,bondComparison,
-  ...(blend?.date===target?{bondBlend:blend}:{}),
-  ...(curve?.date===target&&Number.isFinite(curve.return)?{bondCurve:{...curve,preferred:preferBondCurve(curve,bondComparison)}}:{})};
+ const holdings=store.data.bondHoldingsSnapshots?.[view.code];
+ const bondReference=usableBondReference(target,store.data.bondRefs?.[view.code]??null,now,holdings);
+ const record=view.record;
+ const {bondCurve:curve,bondBlend:blend,bondIndexReference:index}=record??{};
+ const published=record?.actual?.date===target;
+ const oldCurve=['bond-curve-v1','bond-curve-v2'].includes(curve?.method);
+ const bondComparison=bondComparisonStats(ownRecords,target,published&&oldCurve?'bond-curve-v1':BOND_CURVE_MODEL);
+ const checkedIndex=published?index:checkLegacyBondProxy(target,index,holdings);
+ return {bondReference:bondReference??(checkedIndex?.proxyMismatch?checkedIndex:null),bondComparison,
+  bondIndexReference:checkedIndex?.proxyMismatch?null:index??null,
+  bondBlend:blend?.date===target&&(published||blend.curveMethod===BOND_CURVE_MODEL)?blend:null,
+  bondCurve:curve?.date===target&&Number.isFinite(curve.return)&&(published||!oldCurve)?{...curve,preferred:preferBondCurve(curve,bondComparison)}:null};
 }
 function decorate(view,history,target){
  const ownRecords=fundRecords(view.code);
@@ -366,8 +372,8 @@ async function trayFunds(){
   },now):null;
   const hasReference=Number.isFinite(reference?.return);
   return {code:view.code,name:view.name,date:view.date,estimate:estimate.return??reference?.return??null,actual:actual.return,
-   estimateLabel:hasReference?reference.label:null,estimateNote:reference?.message??null,
-   estimateFrom:estimate.return===null?null:estimate.from,estimateTo:hasReference?view.date:estimate.asOf,estimateClosed:estimate.status==='closed',
+   estimateLabel:null,estimateNote:hasReference?[reference.label,reference.message].filter(Boolean).join('\n'):reference?.message??null,
+   estimateFrom:estimate.from??reference?.from??null,estimateTo:hasReference?view.date:estimate.asOf,estimateClosed:estimate.status==='closed',
    actualFrom:actual.from,actualTo:actual.to};
  })};
 }
@@ -416,7 +422,8 @@ async function listImpl(date,onProgress=()=>{},{force=false,preserveHistory=fals
      const returns=annotateNavPeriods([...new Map([...history.rows,...nav].map(row=>[row.date,row])).values()].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,40));
      const curves=await inputs.curve(target,time,()=>loadBondCurves(target,time));
      const options={name:view.name,holdings,history:{rows:returns},base:view.base,curves,time};
-     return {legacy:estimateBondCurve(target,options),candidates:estimateBondTenors(target,options)};
+     const sample=estimateBondCurve(target,{...options,allowPartial:true});
+     return sample?.partial?{partial:sample}:sample?{legacy:sample,candidates:estimateBondTenors(target,options)}:null;
     }:()=>null;
     if(time)onStage('比较银行间收益率曲线与债券指数');
     const [ref,curves,nav]=await Promise.all([reference,Promise.resolve().then(curve).catch(()=>null),navCheck]);
@@ -425,12 +432,12 @@ async function listImpl(date,onProgress=()=>{},{force=false,preserveHistory=fals
     const key=c+':'+target,record=store.data.records[key];
     if(time&&record&&!record.actual&&nav&&!nav.some(row=>row.date===target)){
      const next={...record};
-     const baseline=usableBondReference(target,ref),capturedAt=new Date();
+     const baseline=usableBondReference(target,ref,now,holdings),capturedAt=new Date();
      const legacy=curves?.legacy,candidates=curves?.candidates;
-     const saved=captureBondComparison(next,{date:target,time,curve:legacy,baseline,now:capturedAt});
+     const saved=captureBondComparison(next,{date:target,time,curve:legacy,baseline,now:capturedAt,curveMethod:BOND_CURVE_MODEL});
      const savedTenors=captureBondTenors(next,{date:target,time,legacy,candidates,baseline,now:capturedAt});
      const records=legacy?fundRecords(c):null;
-     const comparison=records?bondComparisonStats(records,target):null;
+     const comparison=records?bondComparisonStats(records,target,BOND_CURVE_MODEL):null;
      const blend=blendBondReference(legacy,baseline,comparison);
      const newerBlend=blend&&(!next.bondBlend||blend.time>next.bondBlend.time);
      if(newerBlend)next.bondBlend=blend;
@@ -442,7 +449,10 @@ async function listImpl(date,onProgress=()=>{},{force=false,preserveHistory=fals
      }
      const newer=estimate&&(!next.bondCurve||estimate.time>next.bondCurve.time);
      if(newer)next.bondCurve=estimate;
-     if(saved||savedTenors||newer||newerBlend){
+     const partial=curves?.partial;
+     const newerPartial=partial&&(!next.bondPartialCurve||partial.time>next.bondPartialCurve.time);
+     if(newerPartial)next.bondPartialCurve=partial;
+     if(saved||savedTenors||newer||newerBlend||newerPartial){
       store.data.records[key]=next;
       view.record=next;
       if(store.data.lastView[key])store.data.lastView[key].record=next;

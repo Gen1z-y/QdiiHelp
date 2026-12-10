@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';import os from 'node:os';import path from 'node:path';
 import {bondFitForecast,BOND_MODEL} from '../lib/bond-forecast.mjs';
+import {usableBondReference} from '../lib/bond-reference.mjs';
 import {forecastIssue} from '../lib/forecast-policy.mjs';
 import {replayForecast} from '../lib/replay-audit.mjs';
 import {loadState} from '../lib/storage-format.mjs';
@@ -45,6 +46,23 @@ test('收盘确认后生成可校验、可回放的 bond-fit-v1 候选',async()=
  assert.ok(Math.abs(replayed.value-candidate.model.value)<1e-12);
 });
 
+test('政策性金融债占主导时暂停未经逐日验证的旧三指数预估和盘中参考',async()=>{
+ const target='2026-10-13',now=new Date(target+'T16:30:00+08:00');
+ const holding=(categories,publishedAt='2026-07-22')=>({disclosures:[{schema:1,asOf:'2026-06-30',publishedAt,stockWeight:0,categories}]});
+ const holdings=holding({government:9.08,corporate:0,financial:88.32,policy:88.32,convertible:0,total:97.4});
+ const ref={...goodRef(),adaptive:{status:'fallback',reason:'逐日验证样本不足（12/30）'}};
+ const result=await bondFitForecast(target,{base,now,holdings,reference:async()=>ref});
+ assert.equal(result.candidate,null);
+ assert.equal(result.ref.return,null);
+ assert.match(result.unavailable,/主要券种.*逐日验证/);
+ assert.equal(usableBondReference(target,ref,now,holdings).return,null);
+ assert.equal(usableBondReference(target,{...ref,adaptive:{status:'pending'}},now,holdings).return,null);
+ const validated={...ref,reliability:{count:30,level:'reference'}};
+ assert.equal((await bondFitForecast(target,{base,now,holdings,reference:async()=>validated})).candidate.model.method,BOND_MODEL);
+ assert.equal(usableBondReference(target,ref,now,holding({government:100,convertible:0,total:100})).return,ref.return);
+ assert.equal(usableBondReference(target,ref,now,holding(holdings.disclosures[0].categories,target)).return,ref.return);
+});
+
 test('forecastIssue 拒绝被篡改或未收盘生成的债基预估',()=>{
  const valid=()=>({date:'2026-10-13',base:{date:'2026-10-12',value:1.05},model:{return:0.002,dailyReturn:0.002,value:1.05*1.002,method:'bond-fit-v1'},fit:{coeffs:[0,2,0,0],factors:goodFactors(),samples:80,r2:0.9},calculatedAt:'2026-10-13T16:30:00+08:00'});
  assert.equal(forecastIssue(valid()),null);
@@ -60,8 +78,10 @@ test('forecastIssue 拒绝被篡改或未收盘生成的债基预估',()=>{
 test('债基当天预估当天：盘中仅参考，收盘封存，公布后计入独立准确性统计',async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'qdii-bond-forecast-'));
  process.env.PORT='8817';process.env.QDII_DATA_FILE=path.join(dir,'state.json');
- fs.writeFileSync(process.env.QDII_DATA_FILE,JSON.stringify({version:1,watchlist:['123456','654321'],records:{},lastView:{},
-  bondHoldingsSnapshots:{'654321':{asOf:'2026-06-30',rows:[],disclosures:[{schema:1,asOf:'2026-06-30',publishedAt:'2026-07-22',stockWeight:0,categories:{government:100,convertible:0,total:100}}]}}}));
+ fs.writeFileSync(process.env.QDII_DATA_FILE,JSON.stringify({version:1,watchlist:['123456','654321','654322'],records:{},lastView:{},
+  bondHoldingsSnapshots:{'654321':{asOf:'2026-06-30',rows:[],disclosures:[{schema:1,asOf:'2026-06-30',publishedAt:'2026-07-22',stockWeight:0,categories:{government:100,convertible:0,total:100}}]},
+  '654322':{asOf:'2026-06-30',rows:[],disclosures:[{schema:1,asOf:'2026-06-30',publishedAt:'2026-07-22',stockWeight:0,
+    categories:{government:9.08,corporate:0,financial:88.32,policy:88.32,convertible:0,commercialPaper:0,mtn:0,cd:0,other:0,total:97.4}}]}}}));
  const RealDate=Date,realFetch=globalThis.fetch;
  let clock='2026-10-13T10:00:00+08:00',navDay='2026-10-12',server;
  globalThis.Date=class extends RealDate{constructor(...args){super(...(args.length?args:[clock]));}static now(){return RealDate.parse(clock);}};
@@ -92,6 +112,12 @@ test('债基当天预估当天：盘中仅参考，收盘封存，公布后计�
    [RealDate.parse('2026-10-09T00:00:00+08:00')]:100,
    [RealDate.parse('2026-10-12T00:00:00+08:00')]:101
   }};
+  else if(url.includes('RtimeYldCurv')){
+   const {searchParams}=new URL(url),date=searchParams.get('qttndate'),time=searchParams.get('qttntime');
+   const mid=date==='2026-10-13'?'1.49':'1.50';
+   value={head:{rep_code:'200'},data:{date,time,dataterms:[[1,7]],data:searchParams.get('bondType')==='100101'?
+    [['','','','3','','1.52',mid,'1.48']]:[]}};
+  }
   else if(url.includes('stock/kline'))value={data:null};
   else throw Error('Unexpected upstream '+url);
   return {ok:true,json:async()=>value,text:async()=>JSON.stringify(value)};
@@ -112,6 +138,15 @@ test('债基当天预估当天：盘中仅参考，收盘封存，公布后计�
   assert.ok(Number.isFinite(view.bondReference.return),'intraday index bar feeds the display reference');
   assert.ok(Math.abs(view.bondReference.return-expected)<1e-9);
   assert.ok(!view.record?.forecast);assert.equal(view.navEstimate.return,null);
+  const partialView=(await get('/api/funds?date=auto&cached=1')).items.find(f=>f.code==='654322');
+  assert.equal(partialView.record.bondPartialCurve.partial,true);
+  assert.ok(partialView.record.bondPartialCurve.return>0);
+  assert.equal(partialView.record.bondCurve,undefined);
+  assert.equal(partialView.navEstimate.return,null);
+  const partialTray=(await get('/api/tray/funds')).items.find(f=>f.code==='654322');
+  assert.equal(partialTray.estimateLabel,null);
+  assert.match(partialTray.estimateNote,/^局部曲线.*9%/);
+  assert.equal(partialTray.estimate,partialView.record.bondPartialCurve.return);
   // A cached reference from an earlier refresh must also obey the clock.
   clock='2026-10-13T09:29:00+08:00';
   const cached=(await get('/api/funds?date=auto&cached=1')).items[0];
@@ -132,6 +167,11 @@ test('债基当天预估当天：盘中仅参考，收盘封存，公布后计�
   assert.equal(referenceView.navEstimate.return,null);
   assert.match(referenceView.modelError,/等待中债财富指数/);
   assert.ok(Math.abs(referenceView.record.bondIndexReference?.return-expected)<1e-9);
+  const paused=(await get('/api/funds?date=auto&cached=1')).items.find(f=>f.code==='654322');
+  assert.equal(paused.navEstimate.return,null);
+  assert.equal(paused.bondReference.return,null);
+  assert.equal(paused.record.bondIndexReference,undefined);
+  assert.match(paused.modelError,/主要券种.*逐日验证/);
   assert.equal(forecastIssue(saved,view.name),null);
   // 当晚公布：封存值保留，样本计入 bond-fit-v1 独立分组。
   clock='2026-10-13T20:00:00+08:00';navDay='2026-10-13';
@@ -149,7 +189,8 @@ test('债基当天预估当天：盘中仅参考，收盘封存，公布后计�
   assert.deepEqual(view.bondReferenceHistory,[]);
   const tray=(await get('/api/tray/funds')).items.find(f=>f.code==='654321');
   assert.ok(Math.abs(tray.estimate-expected)<1e-9);
-  assert.equal(tray.estimateLabel,'封存参考');
+  assert.equal(tray.estimateLabel,null);
+  assert.match(tray.estimateNote,/^封存参考/);
   const group=view.stats.groups.find(g=>g.method===BOND_MODEL);
   assert.ok(group,'bond method forms its own accuracy group');
   assert.equal(group.windows[0].count,1);

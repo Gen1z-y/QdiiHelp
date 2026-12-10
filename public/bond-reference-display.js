@@ -23,8 +23,8 @@ export function sealedBondReference(record,date){
 export function bondReferenceState(f,now=new Date()){
  const r=f.bondReference;
  const actual=f.record?.actual,published=actual?.date===f.date;
- const blend=f.bondBlend??f.record?.bondBlend,curve=f.bondCurve??f.record?.bondCurve;
- const index=f.record?.bondIndexReference,indexTime=referenceTime(index);
+ const {bondBlend:blend=f.record?.bondBlend,bondCurve:curve=f.record?.bondCurve,bondIndexReference:index=f.record?.bondIndexReference}=f;
+ const indexTime=referenceTime(index);
  const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(now).map(x=>[x.type,x.value]));
  const today=`${p.year}-${p.month}-${p.day}`,minutes=Number(p.hour)*60+Number(p.minute);
  const marketMessage=f.date>today?'尚未到目标交易日':(f.domesticClosure&&(!published||f.domesticClosure.today===f.date))||[0,6].includes(new Date(f.date+'T12:00:00Z').getUTCDay())?'国内休市':f.date===today&&minutes<570?'国内市场未开盘':null;
@@ -45,6 +45,14 @@ export function bondReferenceState(f,now=new Date()){
  if(!current&&!marketMessage&&!published&&index?.date===f.date&&validTime(indexTime)&&Number.isFinite(index.return))
   return {return:index.return,label:index.lowConfidence?'低可信参考':'指数拟合参考',message:'已保存的指数参考 · '+indexTime};
  if(!current&&curveAge>20)return {return:curve.return,label:'曲线参考已过期',message:'银行间行情截至 '+curve.time+' · 已过期，等待更新'};
+ const partial=f.record?.bondPartialCurve,partialAge=sampleAge(partial);
+ if(!current&&partial?.partial===true&&partialAge>=0&&partial.baseDate&&(!f.base||f.base.date===partial.baseDate&&!f.base.provisional)
+    &&partial.coverage>0&&partial.coverage<=1){
+  const coverage=Math.round(partial.coverage*100)+'%';
+  const label='局部曲线 · '+coverage;
+  const message='已覆盖券种的价格贡献 · 债券仓位覆盖 '+coverage+' · 行情截至 '+partial.time+(fresh(partialAge)?'':' · 已过期');
+  return {partial:true,from:partial.baseDate,return:partial.return,label,message};
+ }
  if(current&&r.adaptive?.status==='unreliable')return {return:r.return,label:'低可信参考',message:'历史误差较大 · 仅供参考，暂停封存'};
  return {return:current?r.return:null,label:current?(!published&&f.date===today&&minutes<900?'盘中参考':'指数拟合参考'):(message??'等待指数行情'),message:current?(published?'已公布 · 保留原参考':'指数拟合参考 · 等待收盘 / 公布'):(message??'等待目标日债券指数行情')};
 }

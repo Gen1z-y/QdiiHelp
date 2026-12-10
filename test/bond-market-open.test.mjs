@@ -30,7 +30,7 @@ function screen(reference,clock,overrides={}){
  const nodes=new Map(),get=s=>{if(!nodes.has(s))nodes.set(s,{innerHTML:'',open:false});return nodes.get(s);};
  const f={bond:true,code:'007542',name:'测试债券基金A',date:target,record:{},navEstimate:{return:null},bondReference:reference,latestNav:{date:'2026-10-21',value:1.1,dailyReturn:0},...overrides};
  const ctx=vm.createContext({bondReferenceState:f=>bondReferenceState(f,new Clock()),estimateLabel,intervalNote,Date:Clock,$:get,Intl,f,sortMode:'manual',busy:false,holdingsBusy:false,reliability:()=>({}),unseen:()=>false,
-  esc:s=>String(s??''),num:v=>Number.isFinite(v)?v.toFixed(4):'—',pct:v=>Number.isFinite(v)?(v*100).toFixed(2)+'%':'—',color:()=>'',fundTypeClass:()=>'',
+  esc:s=>String(s??''),num:v=>Number.isFinite(v)?v.toFixed(4):'—',pct:v=>Number.isFinite(v)?(v*100).toFixed(2)+'%':'—',color:v=>v>0?'up':v<0?'down':'',fundTypeClass:()=>'',
   observationPanel:()=>'',forecastInputs:()=>null,detailHistories:new Map(),calibrationBadge:()=>'',calibrationTile:()=>'',detailTabs:sections=>sections.map(s=>s.html).join(''),detailHistoryPanel:()=>'',accuracyContent:()=>'',bondFitPanel:()=>'',navPeriodLabel:()=>''});
  vm.runInContext(source.slice(source.indexOf('function hasPublishedReturn('),source.indexOf("let detailTab='overview';")),ctx);
  ctx.unseen=()=>false;
@@ -147,5 +147,31 @@ test('正式涨跌与已保存的零值指数参考并排显示，收盘预估�
  for(const html of Object.values(screen(null,clock,{record,navEstimate:{return:.0008}}))){
   assert.match(html,/0\.08%/);
   assert.doesNotMatch(html,/封存参考/);
+ }
+});
+
+test('当日局部曲线显示覆盖率，完整参考优先，公布后和跨日停止展示',()=>{
+ const partial={date:target,baseDate:'2026-10-21',time:'10:10',return:.00025,coverage:.356,partial:true};
+ const record={bondPartialCurve:partial};
+ const f={bond:true,date:target,record};
+ const shown=bondReferenceState(f,at('10:11'));
+ assert.equal(shown.return,.00025);
+ assert.match(shown.label,/局部曲线.*36%/);
+ assert.match(shown.message,/贡献/);
+ assert.match(bondReferenceState(f,at('10:45')).message,/已过期/);
+ assert.equal(bondReferenceState({...f,bondReference:ref()},at('10:11')).return,-.0003);
+ assert.equal(bondReferenceState({...f,record:{...record,actual:{date:target,dailyReturn:0}}},at('19:00')).return,null);
+ assert.equal(bondReferenceState(f,new Date('2026-10-23T10:11:00+08:00')).return,null);
+ assert.equal(bondReferenceState({...f,record:{bondPartialCurve:{...partial,baseDate:'2026-10-20'}},base:{date:'2026-10-21',value:1}},at('10:11')).return,null);
+});
+
+test('局部曲线在卡片和详情按涨跌着色，并标明覆盖率',()=>{
+ for(const [value,cssClass] of [[.0001,'up'],[-.0001,'down'],[0,'']]){
+  const bondPartialCurve={date:target,baseDate:'2026-10-21',time:'10:10',return:value,coverage:.36,partial:true};
+  const rendered=screen(null,at('10:11').toISOString(),{record:{bondPartialCurve}});
+  for(const html of Object.values(rendered)){
+   assert.match(html,/局部曲线 · 36%/);
+   assert.ok(html.includes('<strong class="'+cssClass+'">'+(value*100).toFixed(2)+'%'));
+  }
  }
 });
