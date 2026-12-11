@@ -46,6 +46,8 @@ import {replaySealedForecasts} from './lib/replay-audit.mjs';
 import {bondReference,checkLegacyBondProxy,usableBondReference} from './lib/bond-reference.mjs';
 import {bondFitForecast} from './lib/bond-forecast.mjs';
 import {bondCurveTime,loadBondCurves} from './lib/bond-curves.mjs';
+import {bondCloseReady,loadBondCloseCurves} from './lib/bond-close-curves.mjs';
+import {bondClosePilotCodes,bondCloseTrialStats,captureBondCloseTrial} from './lib/bond-close-trial.mjs';
 import {BOND_CURVE_MODEL,blendBondReference,bondComparisonStats,captureBondComparison,captureBondTenors,estimateBondCurve,estimateBondTenors,preferBondCurve,selectBondTenor} from './lib/bond-intraday.mjs';
 import {mergeBondHolding} from './lib/bond-disclosure.mjs';
 const root=path.dirname(fileURLToPath(import.meta.url));
@@ -301,6 +303,7 @@ function bondDisplayValues(view,target,ownRecords,now=new Date()){
  const bondComparison=bondComparisonStats(ownRecords,target,published&&oldCurve?'bond-curve-v1':BOND_CURVE_MODEL);
  const checkedIndex=published?index:checkLegacyBondProxy(target,index,holdings);
  return {bondReference:bondReference??(checkedIndex?.proxyMismatch?checkedIndex:null),bondComparison,
+  ...(bondClosePilotCodes.has(view.code)?{bondCloseStats:bondCloseTrialStats(ownRecords,target)}:{}),
   bondIndexReference:checkedIndex?.proxyMismatch?null:index??null,
   bondBlend:blend?.date===target&&(published||blend.curveMethod===BOND_CURVE_MODEL)?blend:null,
   bondCurve:curve?.date===target&&Number.isFinite(curve.return)&&(published||!oldCurve)?{...curve,preferred:preferBondCurve(curve,bondComparison)}:null};
@@ -415,22 +418,42 @@ async function listImpl(date,onProgress=()=>{},{force=false,preserveHistory=fals
     const holdings=store.data.bondHoldingsSnapshots?.[c];
     const now=new Date(),time=!force&&!view.record?.actual?bondCurveTime(target,now):null;
     const reference=inputs.bond(c,target,()=>bondReference(target,{history,holdings,now})).catch(()=>null);
-    const navCheck=time?inputs.nav(c,()=>navs(c,true)).catch(()=>null):Promise.resolve(null);
-    const curve=time&&holdings&&view.base&&!view.base.provisional?async()=>{
+    const closing=!force&&!view.record?.actual&&bondClosePilotCodes.has(c)&&bondCloseReady(target,now)
+     &&view.record?.bondCloseTrial?.candidate?.partial!==false;
+    const navCheck=time||closing?inputs.nav(c,()=>navs(c,true)).catch(()=>null):Promise.resolve(null);
+    const curve=(time||closing)&&holdings&&view.base&&!view.base.provisional?async()=>{
      const nav=await navCheck;
      if(!nav||nav.some(row=>row.date===target))return null;
      const returns=annotateNavPeriods([...new Map([...history.rows,...nav].map(row=>[row.date,row])).values()].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,40));
-     const curves=await inputs.curve(target,time,()=>loadBondCurves(target,time));
-     const options={name:view.name,holdings,history:{rows:returns},base:view.base,curves,time};
+     const sourceTime=closing?'17:15':time;
+     const curves=await inputs.curve(target,sourceTime,()=>closing?loadBondCloseCurves(target):loadBondCurves(target,time));
+     const options={name:view.name,holdings,history:{rows:returns},base:view.base,curves,time:sourceTime,closing};
      const sample=estimateBondCurve(target,{...options,allowPartial:true});
+     if(closing)return {close:sample};
      return sample?.partial?{partial:sample}:sample?{legacy:sample,candidates:estimateBondTenors(target,options)}:null;
     }:()=>null;
-    if(time)onStage('比较银行间收益率曲线与债券指数');
+    if(closing)onStage('采集银行间收盘曲线候选');
+    else if(time)onStage('比较银行间收益率曲线与债券指数');
     const [ref,curves,nav]=await Promise.all([reference,Promise.resolve().then(curve).catch(()=>null),navCheck]);
+    check();
+    // The official NAV can arrive while the shared close curves are in flight.
+    const navBeforeCapture=closing&&curves?.close?await navs(c,true).catch(()=>null):nav;
     check();
     if(ref){store.data.bondRefs??={};store.data.bondRefs[c]=ref;}
     const key=c+':'+target,record=store.data.records[key];
-    if(time&&record&&!record.actual&&nav&&!nav.some(row=>row.date===target)){
+    if(closing&&record&&!record.actual&&navBeforeCapture&&!navBeforeCapture.some(row=>row.date===target)){
+     const next={...record},capturedAt=new Date();
+     const savedEstimate=navEstimate(view);
+     const referenceState=bondReferenceState({...view,...bondDisplayValues(view,target,fundRecords(c),capturedAt)},capturedAt);
+     const baseline=Number.isFinite(savedEstimate.return)&&!savedEstimate.partial&&!savedEstimate.referenceOnly?savedEstimate:
+      referenceState.partial?null:{from:referenceState.from??view.base?.date,return:referenceState.return};
+     if(captureBondCloseTrial(next,{sample:curves?.close,baseline,target,baseDate:view.base?.date,now:capturedAt})){
+      store.data.records[key]=view.record=next;
+      if(store.data.lastView[key])store.data.lastView[key].record=next;
+      store.deferSave();
+     }
+    }
+    if(time&&!closing&&record&&!record.actual&&nav&&!nav.some(row=>row.date===target)){
      const next={...record};
      const baseline=usableBondReference(target,ref,now,holdings),capturedAt=new Date();
      const legacy=curves?.legacy,candidates=curves?.candidates;

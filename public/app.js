@@ -1,4 +1,4 @@
-import {bondReferenceState} from './bond-reference-display.js?v=20261210-bond-partial';
+import {bondReferenceState} from './bond-reference-display.js?v=20261211-bond-sealed';
 import {requestJson,readLines,mountOperations,refreshSummary,refreshFailureNotice} from './request.js?v=20261124-refresh-result';
 import {reliability,reliabilityPanel,bondErrorPanel} from './forecast-details.js?v=20261127-bond-estimates';
 import {pageRows,pagination,holdingsRows,holdingsResultRow,holdingsReadState,holdingsComparison,holdingsAnnouncementLinks,holdingsDateSummary,holdingsUpdatedFunds} from './holdings-ui.js?v=20261113-holdings-list';
@@ -273,7 +273,15 @@ function accuracyContent(f){
  const stats=Object.values(f.bondComparison??{});
  const error=value=>Number.isFinite(value)?(value*100).toFixed(4):'—';
  const intraday=f.bond?'<section><h3>债基盘中对照</h3><p class="muted">各时段取首组同次刷新的原曲线和指数参考，净值公布后核对。分期限曲线另与原曲线比较。误差单位为百分点。</p>'+(stats.some(row=>row.observed)?'<div class="tablewrap"><table><thead><tr><th>时段</th><th>曲线可用</th><th>指数可用</th><th>已核对</th><th>曲线平均误差</th><th>指数平均误差</th><th>曲线 / 指数 P90误差</th></tr></thead><tbody>'+stats.map(row=>'<tr><td>'+esc(row.label)+'</td><td>'+row.curveDays+'/'+row.observed+'</td><td>'+row.baselineDays+'/'+row.observed+'</td><td>'+row.pairs+'</td><td>'+error(row.curve?.mae)+'</td><td>'+error(row.baseline?.mae)+'</td><td>'+error(row.curve?.p90)+' / '+error(row.baseline?.p90)+'</td></tr>').join('')+'</tbody></table></div>':'<p class="muted">暂无盘中刷新记录。</p>')+'</section>':'';
- return intraday+reliabilityPanel(f)+accuracyPanel(f.stats);
+ const close=f.bondCloseStats,trial=f.record?.bondCloseTrial,sample=trial?.candidate;
+ const eggs=value=>Number.isFinite(value)?(value*10000).toFixed(1)+' 个蛋':'—';
+ const closeTrial=close?'<section><h3>收盘估算试算</h3>'+
+  (sample?'<p>'+esc(trial.date)+' · '+(sample.partial?'局部曲线贡献':'整只基金估算')+' '+pct(sample.return)+' · 债券仓位覆盖 '+Math.round(sample.coverage*100)+'%</p>':'<p class="muted">'+(trial?'本次暂无同区间可用收盘曲线':'等待公布前采集收盘曲线')+'</p>')+
+  '<p>已结算 '+close.settled+' 日 · 完整候选 '+close.candidateDays+' 日 · 原预估 '+close.baselineDays+' 日 · 同日对照 '+close.pairs+' 日</p>'+
+  (close.pairs?'<div class="tablewrap"><table><thead><tr><th>方法</th><th>平均绝对误差</th><th>第90百分位误差</th><th>超过5个蛋</th></tr></thead><tbody>'+
+   [['收盘候选',close.candidate],['原预估',close.baseline]].map(([label,row])=>'<tr><td>'+label+'</td><td>'+eggs(row.mae)+'</td><td>'+eggs(row.p90)+'</td><td>'+row.overFive+' 次</td></tr>').join('')+'</tbody></table></div>':'')+
+  '<p class="muted">'+(close.qualified?'已达到试算门槛，待复核':'仍在收集和验证样本')+'</p></section>':'';
+ return intraday+closeTrial+reliabilityPanel(f)+accuracyPanel(f.stats);
 }
 
 function render() {

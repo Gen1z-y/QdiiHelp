@@ -150,7 +150,7 @@ test('正式涨跌与已保存的零值指数参考并排显示，收盘预估�
  }
 });
 
-test('当日局部曲线显示覆盖率，完整参考优先，公布后和跨日停止展示',()=>{
+test('同区间局部曲线在正式净值公布后保留，完整参考优先',()=>{
  const partial={date:target,baseDate:'2026-10-21',time:'10:10',return:.00025,coverage:.356,partial:true};
  const record={bondPartialCurve:partial};
  const f={bond:true,date:target,record};
@@ -160,7 +160,19 @@ test('当日局部曲线显示覆盖率，完整参考优先，公布后和跨�
  assert.match(shown.message,/贡献/);
  assert.match(bondReferenceState(f,at('10:45')).message,/已过期/);
  assert.equal(bondReferenceState({...f,bondReference:ref()},at('10:11')).return,-.0003);
- assert.equal(bondReferenceState({...f,record:{...record,actual:{date:target,dailyReturn:0}}},at('19:00')).return,null);
+ const actual={date:target,previousDate:partial.baseDate,dailyReturn:0};
+ const published={...record,actual};
+ const sealed=bondReferenceState({...f,record:published},at('19:00'));
+ assert.equal(sealed.return,partial.return);
+ assert.equal(sealed.partial,true);
+ assert.match(sealed.label,/封存局部曲线.*36%/);
+ assert.match(sealed.message,/10:10.*正式净值获取前保存/);
+ assert.equal(bondReferenceState({...f,record:published,bondReference:ref()},at('19:00')).return,-.0003);
+ const olderCurve={...partial,partial:false,time:'10:05',return:.0006};
+ assert.equal(bondReferenceState({...f,record:{...published,bondCurve:olderCurve}},at('19:00')).return,.0006);
+ for(const invalid of [{...partial,baseDate:'2026-10-20'},{...partial,date:'2026-10-21'},{...partial,coverage:0}]){
+  assert.equal(bondReferenceState({...f,record:{actual,bondPartialCurve:invalid}},at('19:00')).return,null);
+ }
  assert.equal(bondReferenceState(f,new Date('2026-10-23T10:11:00+08:00')).return,null);
  assert.equal(bondReferenceState({...f,record:{bondPartialCurve:{...partial,baseDate:'2026-10-20'}},base:{date:'2026-10-21',value:1}},at('10:11')).return,null);
 });
