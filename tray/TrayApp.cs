@@ -152,11 +152,11 @@ internal sealed class TrayContext : ApplicationContext
         panel.SetLoading(true);
         try
         {
-            string body = await fundClient.GetStringAsync(url + "api/tray/funds");
+            string body = await fundClient.GetStringAsync(url + "api/tray/funds?income=1");
             if (request != fundRequest || child != owner || panel.IsDisposed) return;
             var snapshot = json.Deserialize<FundPanelSnapshot>(body);
             if (snapshot == null || snapshot.items == null) throw new InvalidDataException("基金列表格式异常");
-            panel.SetFunds(snapshot.items);
+            panel.SetFunds(snapshot);
             if (!refreshing && !stopping) panel.SetMessage(panelMessage);
         }
         catch (Exception error)

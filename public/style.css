@@ -18,10 +18,6 @@ body{background:#edf0f7;color:#222c45}header{border-color:#d8deea}.mark,.dark{ba
 .fundcard.indexcard,#comparePicker label.indexcard,#compareSelected button.indexcard{background:#eef4ff;border-color:#9db7e8;border-top:4px solid #587dc6}
 .fundcard.bondcard,#comparePicker label.bondcard,#compareSelected button.bondcard{background:#eef8f2;border-color:#a6cdb8;border-top:4px solid #519477}
 .fundcard.stockcard,#comparePicker label.stockcard,#compareSelected button.stockcard{background:#fff;border-color:#d8dfed;border-top:4px solid #b4a3ce}
-.exportPreview{width:min(1100px,94vw)}
-.exportProgress{width:min(440px,90vw)}.exportProgress h2{margin:0 0 16px}.exportProgress p{line-height:1.6;overflow-wrap:anywhere}.exportProgress progress{display:block;width:100%;height:8px;margin:20px 0;accent-color:#4257a0}.exportProgress progress[hidden]{display:none}.exportProgress>button{display:block;margin:20px 0 0 auto}
-.exportPreview img{display:block;width:100%;height:auto;margin:16px 0}
-.exportPreview a{display:inline-block;padding:10px 16px;background:#143665;color:white;border-radius:8px;text-decoration:none}
 .fundGroup{margin:18px 0;padding:0 18px 4px}
 .fundGroup>.sectionhead{padding:16px 0 0}
 .fundGroup h3{margin:0}
@@ -64,9 +60,8 @@ body{background:#edf0f7;color:#222c45}header{border-color:#d8deea}.mark,.dark{ba
 .navpair.dailyOnly{grid-template-columns:repeat(2,minmax(0,1fr))}
 .dateStatus{font-size:12px;line-height:1.7;color:#40577e;background:#f1f5fc;border-radius:6px;padding:8px 10px;margin:0 0 16px;overflow-wrap:anywhere}
 #addForm{flex-wrap:wrap;align-items:center}#addGroup{min-width:120px;font:inherit;border-radius:7px;border:1px solid #d7e0d8;padding:10px 12px;background:white;color:#254d42}#addGroup:focus-visible{outline:3px solid #85bda6;outline-offset:3px}
-#addForm{grid-template-columns:minmax(150px,1fr) 130px auto;grid-template-rows:auto auto;width:510px;flex:0 1 510px;gap:8px;padding:12px;background:#f6f8fc;border:1px solid #dce3ef;border-radius:12px;align-items:stretch}#addForm #code,#addForm #addGroup,#addForm>button{height:44px;margin:0}#addForm #addGroup{width:100%;min-width:0;color:#253e67}#fundNamePreview{grid-column:1/-1;height:auto;min-height:0;line-height:1.5}#fundNamePreview:empty{display:none}.fundTools{display:flex;align-items:center;gap:10px;flex-wrap:wrap}#fundSearch{width:260px;max-width:100%;height:44px}.fundSearchResults{padding:16px 20px;margin-bottom:16px;background:#f8faff;border:1px solid #dce3ef;border-radius:12px}.fundSearchList{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.fundSearchList button{text-align:left;white-space:normal;display:grid;gap:4px}.fundSearchList small{color:#64748b;font-weight:400}.previewActions{display:flex;align-items:center;gap:10px}.exportPreview .dialoghead{position:sticky;top:0;background:#f7f8fc;z-index:2;padding:12px 0;border-bottom:1px solid #dce3ef}.exportPreview .previewActions a{margin:0;white-space:nowrap}.exportPreview .dialoghead h2{margin:0}@media(max-width:600px){#addForm{width:100%;flex-basis:100%;grid-template-columns:minmax(0,1fr) 130px}#addForm>button{grid-column:1/-1}#fundSearch{width:190px}.fundSearchList{grid-template-columns:1fr}.exportPreview .dialoghead{gap:10px;flex-wrap:wrap}}
+#addForm{grid-template-columns:minmax(150px,1fr) 130px auto;grid-template-rows:auto auto;width:510px;flex:0 1 510px;gap:8px;padding:12px;background:#f6f8fc;border:1px solid #dce3ef;border-radius:12px;align-items:stretch}#addForm #code,#addForm #addGroup,#addForm>button{height:44px;margin:0}#addForm #addGroup{width:100%;min-width:0;color:#253e67}#fundNamePreview{grid-column:1/-1;height:auto;min-height:0;line-height:1.5}#fundNamePreview:empty{display:none}.fundTools{display:flex;align-items:center;gap:10px;flex-wrap:wrap}#fundSearch{width:260px;max-width:100%;height:44px}.fundSearchResults{padding:16px 20px;margin-bottom:16px;background:#f8faff;border:1px solid #dce3ef;border-radius:12px}.fundSearchList{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.fundSearchList button{text-align:left;white-space:normal;display:grid;gap:4px}.fundSearchList small{color:#64748b;font-weight:400}@media(max-width:600px){#addForm{width:100%;flex-basis:100%;grid-template-columns:minmax(0,1fr) 130px}#addForm>button{grid-column:1/-1}#fundSearch{width:190px}.fundSearchList{grid-template-columns:1fr}}
 .marketHeaderActions{display:flex;align-items:center;gap:10px;flex-shrink:0}#reloadMarkets{background:#3e4d91;border-color:#3e4d91;color:#fff}#reloadMarkets:hover{background:#303e7c;border-color:#303e7c}#reloadMarkets:disabled{opacity:.55}#marketsDialog>.dialoghead{gap:12px;flex-wrap:wrap}
-.exportPreview[open]{display:flex;flex-direction:column;height:90vh;max-height:90vh;overflow:hidden;padding:0}.exportPreview>.dialoghead{position:static;flex:0 0 auto;margin:0;padding:16px 24px;border-bottom:1px solid #dce3ef}.exportPreviewBody{flex:1 1 auto;min-height:0;overflow:auto;padding:16px 24px;overscroll-behavior:contain}.exportPreviewBody img{margin:0;display:block;width:100%;height:auto}.exportPreviewBody:focus-visible{outline:2px solid #85a4df;outline-offset:-3px}@media(max-width:600px){.exportPreview>.dialoghead{padding:12px 16px}.exportPreviewBody{padding:12px 16px}}
 .fundTitleGroup{display:flex;gap:20px;align-items:center;flex-wrap:wrap}.fundTitleGroup .fundTabs{margin:0;padding:0;border:0}.fundTitleGroup h2{white-space:nowrap}.compareSearchBar{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:18px 0 10px}#compareSearch{width:320px;max-width:100%}#compareSearchStatus{font-size:12px;color:#65708a}.compareSelected{display:flex;flex-wrap:wrap;gap:8px}.compareSelected button{font-size:12px;background:#e9edf8;white-space:normal;text-align:left}#comparePicker label small{display:block;margin-left:20px;color:#65708a}.fundSearchResults{font-size:13px}@media(max-width:850px){.sectionhead:has(.fundTitleGroup){flex-wrap:wrap;gap:14px}.fundTitleGroup{gap:12px}}
 
 /* Action colors separate mutations from viewing and navigation. */
@@ -101,7 +96,7 @@ button[data-action]:focus-visible{outline:3px solid #7596c9;outline-offset:3px}
 .compareSearchBar{margin:16px 0;gap:18px}
 .compareSearchBar>p{margin:0;flex-shrink:0}
 #compareSearch{width:280px}
-:is(#refresh,#openHoldings,#openMarkets,#exportImage){display:inline-flex;align-items:center;justify-content:center;gap:7px}
+:is(#refresh,#openHoldings,#openMarkets,#openInvestments){display:inline-flex;align-items:center;justify-content:center;gap:7px}
 .buttonIcon{width:18px;height:18px;flex-shrink:0}
 @media(max-width:1050px){#addForm{margin-left:0}#fundNamePreview{max-width:100%;white-space:normal;position:static;grid-column:1/-1}#addForm:has(#fundNamePreview:not(:empty)){margin-bottom:0}}
 @media(max-width:600px){#addForm{width:100%;flex-basis:100%;grid-template-columns:100px 108px minmax(0,1fr)}#addForm>button{grid-column:auto}.compareSearchBar{gap:10px}#compareSearch{width:100%}.toolbar>label{white-space:normal;line-height:1.6}}
@@ -303,3 +298,96 @@ input[type=search]::-webkit-search-cancel-button{display:none}
 @media(max-width:600px){#holdingsChangesDialog{padding:16px}#holdingsChangesDialog .dialoghead{top:-16px}#holdingsChangesTitle{font-size:17px}#holdingsChangesDialog .holdingsChangeTable th,#holdingsChangesDialog .holdingsChangeTable td{font-size:12px;padding:8px 5px}.holdingsAnnouncements{padding:12px}}
 
 #fxBlock{min-width:0}#fxNote{display:inline-block} @media(max-width:700px){.metrics{flex-wrap:wrap;row-gap:16px}#fxBlock{flex:1 0 100%;padding-left:0;border-right:0;border-top:1px solid #cbd4e9;padding-top:12px}}
+
+/* Personal balances are shown only inside the portfolio dialog. */
+:is(#portfolioDialog,#investmentDialog){width:min(1120px,95vw);font-variant-numeric:tabular-nums}
+:is(#portfolioDialog,#investmentDialog) .privacyButtons,.pfActions{display:flex;gap:7px}
+:is(#portfolioDialog,#investmentDialog) small,:is(#portfolioDialog,#investmentDialog) .pfHelp,#pfBasis{display:block;color:#62718a;font-size:12px}
+:is(#portfolioStatus,#investmentStatus):not(:empty){padding:5px 0 12px;color:#235a83}
+:is(#portfolioDialog,#investmentDialog) .pfWarning,:is(#portfolioStatus,#investmentStatus).pfWarning{color:#9a4917}
+.pfSummary,.pfRow,.pfInputs{display:grid;align-items:center;gap:14px}
+.pfSummary{grid-template-columns:repeat(4,minmax(0,1fr));background:#e8effb;border-radius:13px;padding:20px}
+.pfSummary strong,.pfRow strong{display:block;font-size:clamp(17px,1.9vw,24px);overflow-wrap:anywhere}
+.pfList{margin:16px 0;background:#fff;border-radius:12px}
+.pfRow{padding:16px;grid-template-columns:1.7fr repeat(4,minmax(0,1fr)) auto;border-bottom:1px solid #e5ebf4}
+.pfRow strong{font-size:16px}
+.pfRow .pfWarning{grid-column:span 4}
+.pfRow:last-child{border-bottom:none}
+.pfName{overflow-wrap:anywhere}
+.pfActions button{padding:6px 10px;font-size:13px}
+#pfForm{padding:16px;background:white;border:1px solid #dbe4f4;border-radius:12px}
+#pfForm h3{margin:0 0 12px}
+.pfInputs{grid-template-columns:1.5fr 1fr 1fr auto;align-items:end}
+.pfInputs label{font-size:13px;color:#43536f;min-width:0}
+.pfInputs input,.pfInputs select{display:block;width:100%;min-width:0;margin-top:5px;height:44px;font-size:14px}
+#pfBasis{margin-bottom:0}
+#pfPreview{color:#215996;margin-bottom:0;font-weight:600}
+#pfPreview:empty{display:none}
+@media(max-width:900px){
+ .pfRow{grid-template-columns:repeat(4,minmax(0,1fr))}
+ .pfName{grid-column:span 3}
+ .pfActions{grid-area:1/4;justify-self:end}
+ .pfInputs,.pfSummary{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:600px){
+ :is(#portfolioDialog,#investmentDialog){padding:14px}
+ :is(#portfolioDialog,#investmentDialog) .dialoghead{top:-14px;gap:6px}
+ :is(#portfolioTitle,#investmentTitle){font-size:17px}
+ :is(#portfolioDialog,#investmentDialog) button{padding:8px;font-size:13px}
+ .pfSummary,.pfRow,#pfForm{padding:12px;gap:10px}
+ .pfRow{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .pfName,.pfRow .pfWarning{grid-column:span 2}
+ .pfActions{grid-area:auto;grid-column:span 2}
+ .pfInputs{grid-template-columns:1fr;gap:9px}
+ .pfInputs input,.pfInputs select{font-size:16px}
+}
+
+.pfInputs .clearableInput{display:block;width:100%}
+#pfForm button[type=submit]:disabled{opacity:1;color:#616d84;background:#edf1f7;border-color:#d6ddea;cursor:default}
+
+#pfPlan,.pfLedger{font-size:14px;border-radius:12px;padding:12px 16px}
+#pfPlan{background:white;border:1px solid #dbe4f4;margin-bottom:12px}
+#pfPlan summary,.pfLedger summary{cursor:pointer;color:#215996;font-weight:600;line-height:1.7}
+#pfPlan summary{font-size:16px}
+#pfPlan form{margin-top:12px}
+#pfPlan .pfInputs{grid-template-columns:1.6fr 1fr 1fr 1.1fr}
+#pfPlanInfo{color:#43536f}
+#pfPlan [hidden]{display:none}
+#pfPlan .pfActions{grid-area:auto;justify-self:start}
+.pfLedger{margin:0 6px 8px;background:#f3f7fe}
+.pfLedger small{margin-top:8px}
+.pfLedger ul{list-style:none;padding:0;max-height:230px;overflow:auto}
+.pfLedger li{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid #dbe4f4;flex-wrap:wrap}
+.pfLedger li span:first-child{min-width:210px}
+.pfLedger li button{margin-left:auto;font-size:12px;padding:5px 8px}
+:is(#portfolioDialog,#investmentDialog) .pfActions{flex-wrap:wrap}
+@media(max-width:900px){
+ #pfPlan .pfInputs{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .pfRow .pfActions{flex-wrap:nowrap}
+}
+@media(max-width:600px){
+ #pfPlan .pfInputs{grid-template-columns:1fr}
+ .pfLedger li span:first-child{width:100%}
+ .pfLedger{padding:10px}
+}
+
+#investmentDialog{width:min(960px,95vw)}
+#investmentBody .pfSummary{margin-bottom:16px}
+#investmentBody .planCard{background:white;border:1px solid #dbe4f4;border-radius:12px;margin-bottom:10px}
+.planHead{display:grid;grid-template-columns:minmax(0,1fr) minmax(180px,.7fr) auto auto;gap:10px;align-items:center;padding:14px 16px 10px}
+.planHead small{margin-top:4px}
+.planTerms{font-size:14px;color:#364e70}
+.planHead button{font-size:13px;padding:7px 12px}
+#investmentBody .pfLedger{padding:7px 12px;margin:0 10px 10px;border-radius:7px}
+#investmentBody .pfLedger summary{font-size:13px}
+#investmentBody .pfLedger ul{margin:10px 0 0}
+#investmentBody .pfLedger li span{overflow-wrap:anywhere}
+#investmentBody #pfPlan{scroll-margin-top:78px}
+@media(max-width:680px){
+ .planHead{grid-template-columns:1fr auto;gap:8px;padding:12px}
+ .planHead .pfName{grid-column:1/-1}
+ .planTerms{grid-row:2/span 2;min-width:0}
+ .planHead button{grid-column:2}
+ #investmentBody .pfSummary{padding:12px;gap:10px}
+ #investmentBody .pfLedger li span:nth-child(2){flex:1;min-width:130px}
+}

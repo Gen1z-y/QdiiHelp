@@ -1,3 +1,5 @@
+import {incomeRow,incomeSnapshot} from './lib/tray-income.mjs';
+import {money,investmentLedger,updateInvestment,makePosition,positionResult,portfolioSummary,navSeries} from './lib/portfolio.mjs';
 import {bondReferenceState,sealedBondReference} from './public/bond-reference-display.js';
 import {navObservation,navEstimate,navSnapshot,observationPlan,previousNavDate,reconcileObservation,planForFund} from './lib/nav-observation.mjs';
 import {PERIOD_VERSION,pendingPublications,marketProgress,publishedPeriod} from './lib/nav-period.mjs';
@@ -9,12 +11,11 @@ import {FundStatsCache} from './lib/fund-stats-cache.mjs';
 import {calendarCoverage} from './lib/calendar-maintenance.mjs';
 import {sourceStatus} from './lib/source-status.mjs';
 import {officialFxSummary,isOfficialFx} from './lib/official-fx.mjs';
-import {holidayExport,forecastHistory,holidayWindow} from './lib/holiday-export.mjs';
+import {forecastHistory} from './lib/forecast-history.mjs';
 import {compactArchives,compressMigrationBackup} from './lib/storage-maintenance.mjs';
 import {reconstructForecast} from './lib/forecast-backfill.mjs';
 import {globalMarkets} from './lib/global-markets.mjs';
 import {configureQuoteCache,configureDatabaseQuoteCache} from './lib/quote-cache.mjs';
-import {exportIndices} from './lib/export-indices.mjs';
 import {syncHoldings,stockHoldingsReport,syncComparison} from './lib/holdings-sync.mjs';
 import {holdingsAnnouncements} from './lib/holdings-announcements.mjs';
 import {annotateNavPeriods,hasPublishedReturn} from './lib/nav-publication.mjs';
@@ -364,21 +365,124 @@ async function snapshot(date){
  });
  return {date,items,serverTime:new Date().toISOString(),cached:true,fx:savedDisplayFx(date==='auto'?navObservation():date)};
 }
-async function trayFunds(){
- if(usePostgres)await Promise.all(store.data.watchlist.map(code=>store.readHistory(code,{recent:true})));
- const now=new Date();
- return {items:snapshotViews('auto',true).map(({view})=>{
+// Personal balances stay out of public fund views, default tray responses.
+function bondAmountLabel(ref){
+ if(!Number.isFinite(ref?.return))return null;
+ const expired=ref.label.includes('过期')||ref.message?.includes('已过期');
+ return expired?'过期':null;
+}
+
+async function portfolioRows(){
+ const {watchlist,portfolioEntries={}}=store.data;
+ const history=new Map();
+ await mapLimit(watchlist,async code=>{
+  const p=portfolioEntries[code];
+  const h=usePostgres?await store.readHistory(code,p?{from:p.date}:{recent:true}):savedHistory(code,historyRoot);
+  history.set(code,h?.rows??[]);
+ },4);
+ const now=new Date(),today=chinaDate(now);
+ const items=snapshotViews('auto',true).map(({view})=>{
+  const {code,name}=view,position=portfolioEntries[code],records=fundRecords(code);
+  const series=navSeries(history.get(code)??[],view,Object.values(records),today);
+  const latest=series[0];
+  const item={code,name,held:store.data.fundGroups?.[code]==='held',position,
+   nav:latest?{date:latest.date,value:latest.value,cumulativeNav:latest.cumulativeNav}:null};
+  if(!position)return item;
+  const estimate=navEstimate(view);
+  let pending=null;
+  if(Number.isFinite(estimate.return)){
+   if(!estimate.provisional&&!estimate.referenceOnly&&!estimate.partial&&estimate.targetConfirmed)
+    pending={from:estimate.from,return:estimate.return,label:'预估'};
+  }else if(view.bond){
+   const ref=bondReferenceState({...view,...bondDisplayValues(view,view.date,records,now),
+    domesticClosure:bondObservation(today,view.latestNav?.date).closure},now);
+   if(Number.isFinite(ref.return)){
+    const label=bondAmountLabel(ref);
+    pending={from:ref.from??view.base?.date??estimate.from,return:ref.return,label:label?label+'参考':ref.partial?'预估':ref.label};
+   }
+  }
+  item.investment=investmentLedger(position,code,series,today);
+  item.result=positionResult(position,series,view,pending,item.investment);
+  return item;
+ });
+ for(const [code,position] of Object.entries(portfolioEntries)){
+  if(!watchlist.includes(code))items.push({code,name:position.name,position,result:{warning:'已移出基金列表，请重新添加或清除记录'}});
+ }
+ return {today,items,summary:portfolioSummary(items.filter(i=>i.result).map(i=>i.result))};
+}
+
+let savingPosition=false;
+async function changePosition(input,remove){
+ if(savingPosition)throw Error('正在保存持仓，请稍后再试');
+ savingPosition=true;
+ try{
+  const code=checkCode(input.code);
+  if(typeof code!=='string')throw Error('基金代码无效');
+  const before=store.data.portfolioEntries??{};
+  if((before[code]?.id??null)!==input.id)throw Error('持仓已在其他页面修改，请重新读取');
+  const next={...before};
+  if(remove){
+   if(!before[code])throw Error('未找到持仓记录');
+   delete next[code];
+  }else{
+   const {items,today}=await portfolioRows();
+   const item=items.find(row=>row.code===code);
+   if(!item||!store.data.watchlist.includes(code))throw Error('请先将基金添加到列表');
+   if(input.action){
+    next[code]=updateInvestment(input,item,today);
+   }else{
+    const inTransit=item.investment?.inTransit??0;
+    if(inTransit&&input.inTransit!==inTransit)throw Error('在途金额已更新，请重新读取持仓');
+    const confirmed=inTransit&&typeof input.amount==='number'?{...input,amount:money(input.amount-inTransit)}:input;
+    const position={...makePosition(confirmed,item.nav),name:item.name};
+    // Calibration subsumes all purchases through the new baseline, retaining future terms.
+    if(item.position?.plans){
+     position.plans=item.position.plans.filter(p=>!p.end||p.end>position.date);
+     position.skipped=item.position.skipped?.filter(date=>date>position.date)??[];
+     if(item.position.prepaidDates)position.prepaidDates=item.position.prepaidDates.filter(date=>date>position.date);
+    }
+    next[code]=position;
+   }
+  }
+  store.data.portfolioEntries=next;
+  try{await store.save();}catch(e){store.data.portfolioEntries=before;throw e;}
+ }finally{savingPosition=false;}
+}
+
+async function trayFunds(income=false){
+ const positions=store.data.portfolioEntries??{},history=new Map();
+ await mapLimit(store.data.watchlist,async code=>{
+  const h=usePostgres?await store.readHistory(code,{recent:true}):income?savedHistory(code,historyRoot):null;
+  if(!income)return;
+  const start=positions[code]?.date;
+  const full=usePostgres&&start&&(!h?.rows?.length||start<h.rows.at(-1).date)?await store.readHistory(code,{from:start}):h;
+  history.set(code,full?.rows??[]);
+ },4);
+ const now=new Date(),today=chinaDate(now);
+ const rows=snapshotViews('auto',true).map(({view})=>{
   const estimate=navEstimate(view),actual=publishedPeriod(view.record?.actual);
   const reference=view.bond&&estimate.return===null?bondReferenceState({
    ...view,...bondDisplayValues(view,view.date,fundRecords(view.code),now),
    domesticClosure:bondObservation(chinaDate(now),view.latestNav?.date).closure
   },now):null;
   const hasReference=Number.isFinite(reference?.return);
-  return {code:view.code,name:view.name,date:view.date,estimate:estimate.return??reference?.return??null,actual:actual.return,
+  const item={code:view.code,name:view.name,date:view.date,estimate:estimate.return??reference?.return??null,actual:actual.return,
    estimateLabel:null,estimateNote:hasReference?[reference.label,reference.message].filter(Boolean).join('\n'):reference?.message??null,
    estimateFrom:estimate.from??reference?.from??null,estimateTo:hasReference?view.date:estimate.asOf,estimateClosed:estimate.status==='closed',
    actualFrom:actual.from,actualTo:actual.to};
- })};
+  if(!income)return item;
+  const records=fundRecords(view.code);
+  const series=navSeries(history.get(view.code)??[],view,Object.values(records),today);
+  if(hasReference){
+   item.estimateFrom=reference.from??view.base?.date??estimate.from;
+   item.estimateLabel=bondAmountLabel(reference);
+  }
+  if(view.bond&&Number.isFinite(item.estimate)&&(view.stale||view.error))item.estimateLabel='缓存';
+  const allowEstimate=!view.error&&!view.stale&&(hasReference?!item.estimateLabel:
+   !estimate.provisional&&!estimate.referenceOnly&&!estimate.partial&&estimate.targetConfirmed);
+  return incomeRow({item,view,position:positions[view.code],series,records,today,allowEstimate});
+ });
+ return income?incomeSnapshot(rows):{items:rows};
 }
 async function list(...args){
  if(holdingsSyncTask)await holdingsSyncTask;
@@ -568,6 +672,13 @@ async function handleRequest(req,res){
       return send(res,200,buildComparison(all,days));
     }
     if(!['GET','HEAD'].includes(req.method) && req.headers.origin && ![origin,`http://localhost:${port}`].includes(req.headers.origin)){send(res,403,{error:'拒绝跨站修改'});return;}
+    if(url.pathname==='/api/portfolio'){
+      if(req.method==='GET')return send(res,200,await portfolioRows());
+      if(req.method==='PUT'||req.method==='DELETE'){
+       await changePosition(await body(req),req.method==='DELETE');
+       return send(res,200,{ok:true});
+      }
+    }
     if(url.pathname==='/api/refresh'&&req.method==='POST'){
      const {group=null}=await body(req);if(group&&!['held','watch','bond'].includes(group))throw Error('无效的基金分组');
      const task=startRefresh({date:'auto',group,source:'page'});return send(res,202,task.report);
@@ -610,15 +721,6 @@ async function handleRequest(req,res){
         }catch(e){results.push({date,status:'补算失败',error:e.message});}
       }
       store.save();return send(res,200,{code,results});
-    }
-    if(url.pathname==='/api/export-data'&&req.method==='GET'){
-     const hw=holidayWindow();
-     if(hw)for(const d of hw.dates)if(!store.data.fxDisplay?.[d])try{store.data.fxDisplay??={};store.data.fxDisplay[d]=await fxSummary(d);}catch{}
-     if(store.saveTimer)store.save();
-     return send(res,200,holidayExport((await snapshot('auto')).items,store.data.records,new Date(),store.data.fxDisplay));
-    }
-    if(url.pathname==='/api/export-indices' && req.method==='POST'){
-      const {windows,currency='CNY'}=await body(req);return send(res,200,await exportIndices(windows,{currency}));
     }
     if(url.pathname==='/api/fund-profile' && req.method==='GET')return send(res,200,await fundProfile(checkCode(url.searchParams.get('code')||'')));
     if(url.pathname==='/api/holdings/announcements' && req.method==='GET'){
@@ -725,7 +827,7 @@ async function handleRequest(req,res){
       };
       if(stream)return await streamFunds(res,operation);return send(res,200,await operation(()=>{}));
     }
-    if(url.pathname==='/api/tray/funds'&&req.method==='GET')return send(res,200,await trayFunds());
+    if(url.pathname==='/api/tray/funds'&&req.method==='GET')return send(res,200,await trayFunds(url.searchParams.get('income')==='1'));
     if(url.pathname==='/api/funds' && req.method==='GET'){const group=url.searchParams.get('group');if(group&&!['held','watch','bond'].includes(group))return send(res,400,{error:'无效的基金分组'});const date=url.searchParams.get('date')||'auto',target=date==='auto'?'auto':checkDate(date);if(url.searchParams.get('cached')==='1')return send(res,200,await snapshot(target));if(url.searchParams.get('stream')==='1')return await streamFunds(res,progress=>startRefresh({date:target,group,source:'page'},progress).promise,await snapshot(target));return send(res,200,await startRefresh({date:target,group,source:'page'}).promise);}
     if(url.pathname==='/api/recalculate' && req.method==='POST'){
       if(holdingsSyncTask)throw new Error('正在更新基金持仓，请等待完成');
@@ -741,7 +843,7 @@ async function handleRequest(req,res){
     const match=url.pathname.match(/^\/api\/funds\/(\d{6})$/);
     if(match && req.method==='DELETE'){store.remove(match[1]);return send(res,200,{ok:true});}
     if(url.pathname==='/api/health')return send(res,200,{ok:true,app:'qdii-help',storageVersion:usePostgres?4:3,storage:store.backend??'json',build:usePostgres?'postgres-v1':'shared-storage-v3',date:navObservation()});
-    const files={'/':'index.html','/request.js':'request.js','/estimation-rules.mjs':'../lib/estimation-rules.mjs','/global-markets.js':'global-markets.js','/holiday-export.js':'holiday-export.js','/holdings-ui.js':'holdings-ui.js','/app.js':'app.js','/forecast-chart.js':'forecast-chart.js','/forecast-details.js':'forecast-details.js','/bond-reference-display.js':'bond-reference-display.js','/history.js':'history.js','/inputs.js':'inputs.js','/style.css':'style.css'};
+    const files={'/':'index.html','/request.js':'request.js','/estimation-rules.mjs':'../lib/estimation-rules.mjs','/global-markets.js':'global-markets.js','/holdings-ui.js':'holdings-ui.js','/app.js':'app.js','/portfolio.js':'portfolio.js','/forecast-chart.js':'forecast-chart.js','/forecast-details.js':'forecast-details.js','/bond-reference-display.js':'bond-reference-display.js','/history.js':'history.js','/inputs.js':'inputs.js','/style.css':'style.css'};
     if(req.method!=='GET'||!files[url.pathname])return send(res,404,{error:'页面不存在'});
     const name=files[url.pathname];res.writeHead(200,{'Content-Type':name.endsWith('.html')?'text/html; charset=utf-8':name.endsWith('.css')?'text/css; charset=utf-8':'text/javascript; charset=utf-8','Cache-Control':'no-cache','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'"});
     res.end(fs.readFileSync(path.join(root,'public',name)));

@@ -13,7 +13,7 @@ function validPartialCurve(sample){
 function partialCurveReference(sample,ending='',sealed=false){
  const coverage=Math.round(sample.coverage*100)+'%';
  return {partial:true,from:sample.baseDate,return:sample.return,
-  label:(sealed?'封存局部曲线':'局部曲线')+' · '+coverage,
+  label:(sealed?'封存曲线预估':'曲线预估')+' · '+coverage,
   message:'已覆盖券种的价格贡献 · 债券仓位覆盖 '+coverage+' · 行情截至 '+sample.time+ending};
 }
 
@@ -43,7 +43,7 @@ export function bondReferenceState(f,now=new Date()){
  const today=`${p.year}-${p.month}-${p.day}`,minutes=Number(p.hour)*60+Number(p.minute);
  const marketMessage=f.date>today?'尚未到目标交易日':(f.domesticClosure&&(!published||f.domesticClosure.today===f.date))||[0,6].includes(new Date(f.date+'T12:00:00Z').getUTCDay())?'国内休市':f.date===today&&minutes<570?'国内市场未开盘':null;
  const message=marketMessage??r?.unavailable;
- const symbols=['bond-fit-v2','bond-fit-v3','bond-fit-v4'].includes(r?.method)?['cb:short','cb:long','cb:ultra','cb:policy','cb:credit','cb:bank','cb:mtn','cb:cd']:['000012','000013','000832'];
+ const symbols=['bond-fit-v2','bond-fit-v3','bond-fit-v4','bond-fit-v5'].includes(r?.method)?['cb:short','cb:long','cb:ultra','cb:policy','cb:credit','cb:bank','cb:mtn','cb:cd']:['000012','000013','000832'];
  const current=!message&&Number.isFinite(r?.return)&&!r.carried&&r.indexDate===f.date&&symbols.every(symbol=>r.factors?.some(x=>x.symbol===symbol&&x.date===f.date&&!x.carried&&Number.isFinite(x.dayReturn)));
  const sealed=sealedBondReference(f.record,f.date);
  if(sealed&&(!sealed.partial||!current))return sealed;

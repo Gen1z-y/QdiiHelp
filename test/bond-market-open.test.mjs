@@ -50,7 +50,7 @@ test('卡片和详情在开盘前挡住旧后台缓存数字，开盘后才展�
 
  test('新版八因子参考正常展示，低可信参考不伪装为正式预估',()=>{
   const symbols=['cb:short','cb:long','cb:ultra','cb:policy','cb:credit','cb:bank','cb:mtn','cb:cd'];
-  for(const method of ['bond-fit-v2','bond-fit-v3','bond-fit-v4']){
+  for(const method of ['bond-fit-v2','bond-fit-v3','bond-fit-v4','bond-fit-v5']){
    const value={return:-.0003,indexDate:target,carried:false,method,factors:symbols.map(symbol=>({symbol,date:target,dayReturn:0,carried:false}))};
    for(const html of Object.values(screen(value,target+'T19:00:00+08:00'))){assert.match(html,/-0\.03%/);assert.match(html,/指数拟合参考/);}
    const low={...value,adaptive:{status:'unreliable'}};
@@ -150,13 +150,13 @@ test('正式涨跌与已保存的零值指数参考并排显示，收盘预估�
  }
 });
 
-test('同区间局部曲线在正式净值公布后保留，完整参考优先',()=>{
+test('同区间曲线预估在正式净值公布后保留，完整参考优先',()=>{
  const partial={date:target,baseDate:'2026-10-21',time:'10:10',return:.00025,coverage:.356,partial:true};
  const record={bondPartialCurve:partial};
  const f={bond:true,date:target,record};
  const shown=bondReferenceState(f,at('10:11'));
  assert.equal(shown.return,.00025);
- assert.match(shown.label,/局部曲线.*36%/);
+ assert.match(shown.label,/曲线预估.*36%/);
  assert.match(shown.message,/贡献/);
  assert.match(bondReferenceState(f,at('10:45')).message,/已过期/);
  assert.equal(bondReferenceState({...f,bondReference:ref()},at('10:11')).return,-.0003);
@@ -165,7 +165,7 @@ test('同区间局部曲线在正式净值公布后保留，完整参考优先',
  const sealed=bondReferenceState({...f,record:published},at('19:00'));
  assert.equal(sealed.return,partial.return);
  assert.equal(sealed.partial,true);
- assert.match(sealed.label,/封存局部曲线.*36%/);
+ assert.match(sealed.label,/封存曲线预估.*36%/);
  assert.match(sealed.message,/10:10.*正式净值获取前保存/);
  assert.equal(bondReferenceState({...f,record:published,bondReference:ref()},at('19:00')).return,-.0003);
  const olderCurve={...partial,partial:false,time:'10:05',return:.0006};
@@ -177,12 +177,12 @@ test('同区间局部曲线在正式净值公布后保留，完整参考优先',
  assert.equal(bondReferenceState({...f,record:{bondPartialCurve:{...partial,baseDate:'2026-10-20'}},base:{date:'2026-10-21',value:1}},at('10:11')).return,null);
 });
 
-test('局部曲线在卡片和详情按涨跌着色，并标明覆盖率',()=>{
+test('曲线预估在卡片和详情按涨跌着色，并标明覆盖率',()=>{
  for(const [value,cssClass] of [[.0001,'up'],[-.0001,'down'],[0,'']]){
   const bondPartialCurve={date:target,baseDate:'2026-10-21',time:'10:10',return:value,coverage:.36,partial:true};
   const rendered=screen(null,at('10:11').toISOString(),{record:{bondPartialCurve}});
   for(const html of Object.values(rendered)){
-   assert.match(html,/局部曲线 · 36%/);
+   assert.match(html,/曲线预估 · 36%/);
    assert.ok(html.includes('<strong class="'+cssClass+'">'+(value*100).toFixed(2)+'%'));
   }
  }

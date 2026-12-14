@@ -11,6 +11,7 @@ internal sealed class FundPanel : Form
     const int ArrowHeight = 44;
     const int HeaderHeight = 54;
     const int FooterHeight = 30;
+    const int RowHeight = 48;
     const int SlideMilliseconds = 185;
     const int MouseLowLevel = 14;
     static readonly Color Ink = Color.FromArgb(26, 45, 58);
@@ -22,6 +23,8 @@ internal sealed class FundPanel : Form
     static readonly Color LossBackground = Color.FromArgb(218, 246, 230);
 
     readonly Button arrow, refresh;
+    readonly Panel scroll;
+    IncomeSummary total;
     readonly Panel surface;
     readonly TableLayoutPanel table;
     readonly Label footer;
@@ -61,7 +64,7 @@ internal sealed class FundPanel : Form
         surface = new Panel { BackColor = Color.White, Visible = false };
         Controls.Add(surface);
         var header = new Panel { Dock = DockStyle.Top, Height = HeaderHeight, BackColor = Color.FromArgb(234, 245, 245) };
-        var title = MakeLabel("基金涨跌", ContentAlignment.MiddleLeft, Ink);
+        var title = MakeLabel("基金收益", ContentAlignment.MiddleLeft, Ink);
         title.Bounds = new Rectangle(14, 0, 170, HeaderHeight);
         title.Font = new Font(Font.FontFamily, 13, FontStyle.Bold);
         header.Controls.Add(title);
@@ -86,11 +89,12 @@ internal sealed class FundPanel : Form
         footer.Dock = DockStyle.Bottom;
         footer.Height = FooterHeight;
         footer.Padding = new Padding(12, 0, 8, 0);
-        table = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, Margin = Padding.Empty };
-        table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 52));
-        table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 24));
-        table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 24));
-        surface.Controls.Add(table);
+        scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
+        table = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 3, Margin = Padding.Empty };
+        foreach (int weight in new[] { 46, 27, 27 })
+            table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, weight));
+        scroll.Controls.Add(table);
+        surface.Controls.Add(scroll);
         surface.Controls.Add(footer);
         surface.Controls.Add(header);
         RebuildRows();
@@ -170,9 +174,10 @@ internal sealed class FundPanel : Form
             table.GetControlFromPosition(0, 1).Text = loading ? "正在读取基金…" : "暂无基金数据";
     }
 
-    public void SetFunds(FundPanelItem[] next)
+    public void SetFunds(FundPanelSnapshot next)
     {
-        items = next;
+        items = next.items;
+        total = next.total;
         hasSnapshot = true;
         RebuildRows();
     }
@@ -262,10 +267,10 @@ internal sealed class FundPanel : Form
     void ApplyBounds()
     {
         var work = Screen.PrimaryScreen.WorkingArea;
-        int contentWidth = Math.Max(0, Math.Min(476, work.Width) - ArrowWidth);
+        int contentWidth = Math.Max(0, Math.Min(538, work.Width) - ArrowWidth);
         int visibleWidth = (int)Math.Round(contentWidth * reveal);
         int width = ArrowWidth + visibleWidth;
-        int height = visibleWidth > 0 ? Math.Min(work.Height, HeaderHeight + FooterHeight + 42 * tableRowCount) : ArrowHeight;
+        int height = visibleWidth > 0 ? Math.Min(work.Height, HeaderHeight + FooterHeight + RowHeight * tableRowCount) : ArrowHeight;
         var bounds = new Rectangle(work.Right - width, work.Top + (work.Height - height) / 2, width, height);
         bool resized = Size != bounds.Size;
         if (Bounds != bounds) Bounds = bounds;
@@ -280,7 +285,7 @@ internal sealed class FundPanel : Form
                 outline.Union(arrow.Bounds);
                 Region = outline;
             }
-            float size = Math.Max(1f, Math.Min(9.5f, 0.38f * (height - HeaderHeight - FooterHeight) / tableRowCount));
+            float size = Math.Max(8f, Math.Min(9.5f, contentWidth / 54f));
             if (rowFont == null || Math.Abs(rowFont.Size - size) > 0.01f)
             {
                 var previousRow = rowFont;
@@ -309,42 +314,93 @@ internal sealed class FundPanel : Form
 
     void RebuildRows()
     {
+        scroll.SuspendLayout();
         table.SuspendLayout();
-        // Dispose each old label and clear its tooltip before replacing the table contents.
         while (table.Controls.Count != 0)
         {
             var label = table.Controls[0];
             tips.SetToolTip(label, null);
             label.Dispose();
         }
+        bool showTotal = total != null && items.Length > 0;
         table.RowStyles.Clear();
-        tableRowCount = 1 + Math.Max(1, items.Length);
+        tableRowCount = 1 + Math.Max(1, items.Length) + (showTotal ? 1 : 0);
         table.RowCount = tableRowCount;
-        for (int row = 0; row < tableRowCount; row++) table.RowStyles.Add(new RowStyle(SizeType.Percent, 1));
-        AddCell(0, 0, "基金", Muted);
-        AddCell(1, 0, "预估涨跌", Muted);
-        AddCell(2, 0, "正式涨跌", Muted);
-        if (items.Length == 0) AddCell(0, 1, hasSnapshot ? "暂无基金" : "正在读取基金…", Muted);
-        for (int i = 0; i < items.Length; i++)
+        for (int r = 0; r < tableRowCount; r++) table.RowStyles.Add(new RowStyle(SizeType.Absolute, RowHeight));
+        table.Height = RowHeight * tableRowCount;
+        AddCell(0, 0, "基金  /  净值日", Muted);
+        AddCell(1, 0, "预估收益 (元)", Muted);
+        AddCell(2, 0, "正式收益 (元)", Muted);
+        int row = 1;
+        if (showTotal)
         {
-            var item = items[i];
+            string note = total.date ?? "跨净值日汇总";
+            string hint = "每只基金只取当前一行，预估和正式收益分别合计。未录入、仅供参考或尚未公布的金额不计入。";
+            var cells = new[] {
+                AddCell(0, row, "最新合计", Accent, hint, note),
+                AddTotal(1, row, total.estimate, hint),
+                AddTotal(2, row, total.actual, hint)
+            };
+            foreach (var cell in cells)
+            {
+                cell.BackColor = Color.FromArgb(230, 244, 243);
+                cell.Tag = true;
+                cell.Font = returnFont;
+            }
+            row++;
+        }
+        foreach (var item in items)
+        {
             string name = String.IsNullOrWhiteSpace(item.name) ? item.code : item.name;
-            AddCell(0, i + 1, name, Ink, name + " · " + item.code + "\n目标净值日 " + item.date,
-                name == item.code ? null : item.code);
+            string date = item.date == null ? "" : item.date;
+            string note = item.incomeNote;
+            string why = note == "未录入" ? "请在网页的「持仓收益」中录入金额和收益。" :
+                note == "录入前" ? "该区间早于当前持仓基准，不倒推收益。" :
+                note == "需校准" ? "净值修订、分红或折算，请校准持仓。" : note;
+            AddCell(0, row, name, Ink, name + " · " + item.code + "\n净值日 " + date + "\n" + why,
+                item.code + "  ·  " + date);
             string estimateTip = Period(item.estimateFrom, item.estimateTo);
             if (!String.IsNullOrEmpty(item.estimateNote))
                 estimateTip = String.IsNullOrEmpty(estimateTip) ? item.estimateNote : estimateTip + "\n" + item.estimateNote;
-            AddReturnCell(1, i + 1, item.estimate, item.estimateClosed ? "休市" : "—", estimateTip, item.estimateLabel);
-            AddReturnCell(2, i + 1, item.actual, "待公布", Period(item.actualFrom, item.actualTo));
+            AddIncome(1, row, item.estimateIncome, item.estimate, item.estimateClosed ? "休市" : "—", estimateTip, note);
+            AddIncome(2, row, item.actualIncome, item.actual, item.actualTo == null ? "待公布" : "—",
+                Period(item.actualFrom, item.actualTo), note);
+            row++;
+        }
+        if (row == 1)
+        {
+            var empty = AddCell(0, 1, hasSnapshot ? "暂无基金" : "正在读取基金…", Muted);
+            table.SetColumnSpan(empty, 3);
         }
         table.ResumeLayout();
+        scroll.ResumeLayout();
+        scroll.AutoScrollPosition = Point.Empty;
         if (Visible && reveal > 0) ApplyBounds();
     }
 
-    void AddReturnCell(int column, int row, double? value, string missing, string tip, string detail = null)
+    static Color IncomeColor(double? value)
     {
-        Color ink = value > 0 ? GainInk : value < 0 ? LossInk : Muted;
-        var cell = AddCell(column, row, Percentage(value, missing), ink, tip, detail);
+        return value > 0 ? GainInk : value < 0 ? LossInk : Muted;
+    }
+
+    static string Money(double? value)
+    {
+        if (!value.HasValue) return "—";
+        return value.Value.ToString("+#,##0.00;-#,##0.00;0.00", CultureInfo.InvariantCulture);
+    }
+
+    FundCell AddTotal(int column, int row, IncomeTotal total, string tip)
+    {
+        return AddCell(column, row, Money(total.value), IncomeColor(total.value), tip,
+            total.count > 0 ? "计入 " + total.count + " 只" : "暂无金额");
+    }
+
+    void AddIncome(int column, int row, double? amount, double? rate, string missing, string tip, string note)
+    {
+        double? value = amount ?? rate;
+        string main = amount.HasValue ? Money(amount) : Percentage(rate, missing);
+        string detail = amount.HasValue ? Percentage(rate, null) : rate.HasValue ? note ?? "仅供参考" : null;
+        var cell = AddCell(column, row, main, IncomeColor(value), tip, detail);
         if (value.HasValue)
         {
             cell.Tag = true;
@@ -449,6 +505,20 @@ internal sealed class FundPanel : Form
 internal sealed class FundPanelSnapshot
 {
     public FundPanelItem[] items { get; set; }
+    public IncomeSummary total { get; set; }
+}
+
+internal sealed class IncomeTotal
+{
+    public double? value { get; set; }
+    public int count { get; set; }
+}
+
+internal sealed class IncomeSummary
+{
+    public string date { get; set; }
+    public IncomeTotal estimate { get; set; }
+    public IncomeTotal actual { get; set; }
 }
 
 internal sealed class FundPanelItem
@@ -456,6 +526,9 @@ internal sealed class FundPanelItem
     public string code { get; set; }
     public string name { get; set; }
     public string date { get; set; }
+    public double? estimateIncome { get; set; }
+    public double? actualIncome { get; set; }
+    public string incomeNote { get; set; }
     public double? estimate { get; set; }
     public double? actual { get; set; }
     public string estimateLabel { get; set; }

@@ -5,7 +5,7 @@
 | 位置 | 职责 |
 | --- | --- |
 | server.mjs | 本地 HTTP 服务、API 路由、刷新与生命周期协调 |
-| public/ | 页面、样式、原生 JavaScript 模块、图表与图片导出 |
+| public/ | 页面、样式、原生 JavaScript 模块、图表与定投管理 |
 | lib/provider.mjs | 外部基金、行情、汇率接口及数据转换 |
 | lib/model.mjs、lib/indices.mjs | 股票/指数估算基础逻辑 |
 | lib/bond-forecast.mjs、lib/bond-reference.mjs | 债基拟合与参考指标 |

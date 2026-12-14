@@ -149,7 +149,7 @@ test('债基当天预估当天：盘中仅参考，收盘封存，公布后计�
   assert.equal(partialView.navEstimate.return,null);
   const partialTray=(await get('/api/tray/funds')).items.find(f=>f.code==='460008');
   assert.equal(partialTray.estimateLabel,null);
-  assert.match(partialTray.estimateNote,/^局部曲线.*9%/);
+  assert.match(partialTray.estimateNote,/^曲线预估.*9%/);
   assert.equal(partialTray.estimate,partialView.record.bondPartialCurve.return);
   // A cached reference from an earlier refresh must also obey the clock.
   clock='2026-10-13T09:29:00+08:00';
@@ -219,7 +219,7 @@ test('债基当天预估当天：盘中仅参考，收盘封存，公布后计�
   assert.equal(afterCloseTray.estimate,partialTray.estimate);
   assert.equal(afterCloseTray.actual,.0025);
   assert.equal(afterCloseTray.estimateLabel,null);
-  assert.match(afterCloseTray.estimateNote,/^封存局部曲线.*9%/);
+  assert.match(afterCloseTray.estimateNote,/^封存曲线预估.*9%/);
   const group=view.stats.groups.find(g=>g.method===BOND_MODEL);
   assert.ok(group,'bond method forms its own accuracy group');
   assert.equal(group.windows[0].count,1);

@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {parseBondDisclosure,disclosureAt,mergeBondHolding,bondDisclosures} from '../lib/bond-disclosure.mjs';
 import {ADAPTIVE_BOND_FACTORS,parseBondWealth,bondWealthBars} from '../lib/bond-factors.mjs';
-import {adaptiveBondReference,adaptiveFitReturn} from '../lib/bond-adaptive.mjs';
+import {bondReference,legacyBondReference} from '../lib/bond-reference.mjs';
+import {improvesRecentFit,adaptiveBondReference,adaptiveFitReturn} from '../lib/bond-adaptive.mjs';
 import {bondFitForecast} from '../lib/bond-forecast.mjs';
 import {forecastIssue} from '../lib/forecast-policy.mjs';
 import {replayForecast} from '../lib/replay-audit.mjs';
@@ -72,3 +73,55 @@ test('未来净值不会进入训练；未公布持仓、缺指数、差候选�
   const out=await bondFitForecast(fx.target,{base:{date:expectedCloseDate(shiftDate(fx.target,-1),'CN'),value:1},now:new Date(fx.target+'T19:00:00+08:00'),reference:async()=>result});assert.equal(out.candidate,null);
   const fallback=await adaptiveBondReference(fx.target,{...fx,legacy:async t=>({return:fx.history.rows.find(r=>r.date===t).dailyReturn+.00031})});assert.equal(fallback.adaptive.status,'unreliable');
  });
+
+
+test('三指数拟合偏弱也验证八因子，旧模型不能借此越过封存门槛',async()=>{
+ const fx=fixture(),now=new Date(fx.target+'T19:00:00+08:00');
+ const quote=async s=>fx.history.rows.map(({date},i)=>({date,dayReturn:Math.sin(i*Number(s)*.131)*.001}));
+ const options={history:fx.history,holdings:fx.holdings,now,quote,wealthQuote:fx.quote};
+ const old=await legacyBondReference(fx.target,options);
+ assert.ok(old.r2<.3);assert.equal(old.return,null);
+ const next=await bondReference(fx.target,options);
+ assert.ok(Number.isFinite(next.return));assert.ok(next.r2>=.3);
+ assert.equal(next.validation.count,30);assert.ok(next.validation.to<fx.target);
+ assert.ok(next.validation.candidateMae<next.validation.flatMae*.95);
+ const missing=await bondReference(fx.target,{...options,wealthQuote:async()=>[]});
+ assert.equal(missing.return,null);
+ const failing=await bondReference(fx.target,{...options,wealthQuote:async()=>{throw Error('offline')}});
+ assert.equal(failing.return,null);
+});
+
+test('近期敏感度变化时选择短窗口并封存、回放、检查历史验证证据',async()=>{
+ const fx=fixture();
+ const x=await fx.quote('cb:long',fx.target);
+ fx.history.rows.forEach((r,i)=>{if(i>=60)r.dailyReturn=x[i].dayReturn*.95;});
+ const legacy=async d=>({return:fx.history.rows.find(r=>r.date===d).dailyReturn+.002});
+ const ref=await adaptiveBondReference(fx.target,{...fx,legacy});
+ assert.equal(ref.method,'bond-fit-v5');assert.equal(ref.samples,60);
+ const base={date:x.at(-1).previousDate,value:1},now=new Date(fx.target+'T18:00:00+08:00');
+ const {candidate}=await bondFitForecast(fx.target,{base,now,reference:async()=>ref});
+ assert.equal(forecastIssue(candidate),null);
+ assert.equal(replayForecast(candidate).return,candidate.model.return);
+ fx.history.rows.at(-1).dailyReturn=100;
+ assert.equal((await adaptiveBondReference(fx.target,{...fx,legacy})).return,ref.return);
+ for(const mutate of [f=>delete f.reliability,f=>f.config.halfLife=1,f=>f.validation.incumbentMae=0,f=>f.factors[0].previousDate=fx.target]){
+  const bad=structuredClone(candidate);mutate(bad.fit);assert.ok(forecastIssue(bad));
+ }
+});
+
+test('近期窗口只有在误差明显改善时才替换，高误差参考的排序规则不能提升为正式预估',()=>{
+ assert.equal(improvesRecentFit(.00019,.0008,.0001,.0002,.0009,.0002),false);
+ assert.equal(improvesRecentFit(.00015,.0008,.0001,.0002,.0009,.0002),true);
+ assert.equal(improvesRecentFit(.00015,.0008,.0003,.0002,.0009,.0002),false);
+ assert.equal(improvesRecentFit(.00021,.0012,.0001,.0002,.0015,.0002),true);
+ assert.equal(improvesRecentFit(.00021,.0009,.0001,.0002,.0015,.0002),false);
+ assert.equal(improvesRecentFit(.00023,.0012,.0001,.0002,.0015,.0002),false);
+});
+
+test('验证时拒绝沿用的指数和错日行情',async()=>{
+ const fx=fixture();
+ const result=await adaptiveBondReference(fx.target,{...fx,quote:async(s,t)=>(await fx.quote(s,t)).map(b=>({...b,carried:b.date===t}))});
+ assert.equal(result.adaptive.status,'pending');
+ const stale=await adaptiveBondReference(fx.target,{...fx,legacy:async()=>({return:.001,indexDate:fx.target})});
+ assert.equal(stale.adaptive.status,'fallback');
+});

@@ -19,10 +19,10 @@ function screen(){
   ["let detailTab='overview';",'function cardState('],
   ['function cardState(','let cardTimer='],
   ['function calibrationInfo(','let syncOneBusy='],
-  ['function valuationFxTile(',"$('#exportImage').onclick="],
+  ['function valuationFxTile(',null],
   ['function renderDetail(','async function refresh('],
   ["$('#detail').addEventListener('click',e=>{",'function calibrationInfo(']
- ])vm.runInContext(source.slice(source.indexOf(start),source.indexOf(end,source.indexOf(start))),ctx);
+ ])vm.runInContext(source.slice(source.indexOf(start),end?source.indexOf(end,source.indexOf(start)):source.length),ctx);
  ctx.unseen=()=>false;
  return {ctx,node:get('#detail'),show:f=>{ctx.f=f;vm.runInContext('renderDetail(f)',ctx);return get('#detail').innerHTML;},card:f=>{ctx.f=f;return vm.runInContext("fundCard(f,0,[f],'watch')",ctx);}};
 }

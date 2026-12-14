@@ -29,6 +29,7 @@ test('desktop preserves an expired same-day curve with its timestamp until the t
  }]));
  const reference=value=>({indexDate:target,return:value,factors:['000012','000013','000832'].map(symbol=>({symbol,date:target,dayReturn:0}))});
  fs.writeFileSync(process.env.QDII_DATA_FILE,JSON.stringify({version:1,watchlist:codes,records,lastView,
+  portfolioEntries:Object.fromEntries(['222222','444444'].map(code=>[code,{amount:10000,cost:10000,date:prior,value:1}])),
   bondHoldingsSnapshots:{'444444':{disclosures:[{schema:1,asOf:'2026-09-30',publishedAt:'2026-10-27',stockWeight:0,
    categories:{government:10,financial:90,policy:90,convertible:0,total:100}}]}},bondRefs:{
   '111111':reference(.00044),
@@ -51,6 +52,17 @@ test('desktop preserves an expired same-day curve with its timestamp until the t
    assert.equal(response.status,200);
    return (await response.json()).items;
   }
+  const panel=async()=>await (await fetchLocally(url+'?income=1')).json();
+  const dayPanel=await panel();
+  assert.equal(dayPanel.items[3].estimateIncome,1.5);
+  assert.equal(dayPanel.items[3].estimateLabel,null);
+  assert.equal(dayPanel.items[3].incomeNote,undefined);
+  assert.doesNotMatch(dayPanel.items[3].estimateNote,/局部/);
+  assert.equal(dayPanel.items[1].estimateIncome,-0.4);
+  assert.deepEqual(dayPanel.total.estimate,{count:2,value:1.1});
+  const holdings=await (await fetchLocally(url.replace('/tray/funds','/portfolio'))).json();
+  assert.equal(holdings.items[3].result.pending.amount,1.5);
+  assert.equal(holdings.items[3].result.pending.label,'预估');
   const daytime=await desktop();
   assert.deepEqual(daytime.map(({code,estimate,estimateLabel})=>[code,estimate,estimateLabel]),[
    ['111111',.00044,null],
@@ -61,9 +73,13 @@ test('desktop preserves an expired same-day curve with its timestamp until the t
   assert.match(daytime[0].estimateNote,/^指数拟合参考/);
   assert.match(daytime[1].estimateNote,/^银行间曲线参考/);
   assert.match(daytime[2].estimateNote,/^封存参考/);
-  assert.match(daytime[3].estimateNote,/^局部曲线 · 36%/);
+  assert.match(daytime[3].estimateNote,/^曲线预估 · 36%/);
   now=target+'T21:30:00+08:00';
   const evening=await desktop();
+  const late=await panel();
+  assert.equal(late.items[1].incomeNote,'过期 -0.40 元');
+  assert.equal(late.items[3].incomeNote,'过期 +1.50 元');
+  assert.equal(late.total.estimate.value,null);
   assert.deepEqual(evening.map(item=>item.estimate),[.00044,-.00004,.0007,.00015]);
   assert.equal(evening[1].estimateLabel,null);
   assert.match(evening[1].estimateNote,/已过期/);

@@ -1,10 +1,9 @@
-import {bondReferenceState} from './bond-reference-display.js?v=20261211-bond-sealed';
+import {bondReferenceState} from './bond-reference-display.js?v=20261214-bond-income';
 import {requestJson,readLines,mountOperations,refreshSummary,refreshFailureNotice} from './request.js?v=20261124-refresh-result';
-import {reliability,reliabilityPanel,bondErrorPanel} from './forecast-details.js?v=20261127-bond-estimates';
+import {reliability,reliabilityPanel,bondErrorPanel} from './forecast-details.js?v=20261214-bond-fit';
 import {pageRows,pagination,holdingsRows,holdingsResultRow,holdingsReadState,holdingsComparison,holdingsAnnouncementLinks,holdingsDateSummary,holdingsUpdatedFunds} from './holdings-ui.js?v=20261113-holdings-list';
-import {drawHolidayExport} from './holiday-export.js';
 import {forecastChart,detailHistoryChart} from './forecast-chart.js?v=20261022-period';
-import {forecastInputs,fundFxImpact,accuracyPanel,contributionPanel,indexContributionRows,quoteStatusBadge,dateStatus,navPeriodLabel,estimateLabel,intervalNote,observationPanel} from './forecast-details.js?v=20261127-bond-estimates';
+import {forecastInputs,fundFxImpact,accuracyPanel,contributionPanel,indexContributionRows,quoteStatusBadge,dateStatus,navPeriodLabel,estimateLabel,intervalNote,observationPanel} from './forecast-details.js?v=20261214-bond-fit';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num=(v,d=4)=>Number.isFinite(v)?v.toFixed(d):'—';
@@ -276,7 +275,7 @@ function accuracyContent(f){
  const close=f.bondCloseStats,trial=f.record?.bondCloseTrial,sample=trial?.candidate;
  const eggs=value=>Number.isFinite(value)?(value*10000).toFixed(1)+' 个蛋':'—';
  const closeTrial=close?'<section><h3>收盘估算试算</h3>'+
-  (sample?'<p>'+esc(trial.date)+' · '+(sample.partial?'局部曲线贡献':'整只基金估算')+' '+pct(sample.return)+' · 债券仓位覆盖 '+Math.round(sample.coverage*100)+'%</p>':'<p class="muted">'+(trial?'本次暂无同区间可用收盘曲线':'等待公布前采集收盘曲线')+'</p>')+
+  (sample?'<p>'+esc(trial.date)+' · '+(sample.partial?'已覆盖券种贡献':'整只基金估算')+' '+pct(sample.return)+' · 债券仓位覆盖 '+Math.round(sample.coverage*100)+'%</p>':'<p class="muted">'+(trial?'本次暂无同区间可用收盘曲线':'等待公布前采集收盘曲线')+'</p>')+
   '<p>已结算 '+close.settled+' 日 · 完整候选 '+close.candidateDays+' 日 · 原预估 '+close.baselineDays+' 日 · 同日对照 '+close.pairs+' 日</p>'+
   (close.pairs?'<div class="tablewrap"><table><thead><tr><th>方法</th><th>平均绝对误差</th><th>第90百分位误差</th><th>超过5个蛋</th></tr></thead><tbody>'+
    [['收盘候选',close.candidate],['原预估',close.baseline]].map(([label,row])=>'<tr><td>'+label+'</td><td>'+eggs(row.mae)+'</td><td>'+eggs(row.p90)+'</td><td>'+row.overFive+' 次</td></tr>').join('')+'</tbody></table></div>':'')+
@@ -374,7 +373,7 @@ function bondFitPanel(f){
  const method=f.record?.forecast?.model?.method??r?.method;
  const medianValidation=method==='bond-nav-median-v1'?fit?.navMedian?.validation:null;
  const medianDetails=medianValidation?'<h3>历史净值预估</h3><p class="muted">取前 15 个交易日公布涨跌幅的中位数。此前 '+num(medianValidation.count,0)+' 个交易日的逐日验证平均绝对误差 '+num(medianValidation.mae*100,3)+' 个百分点，零涨跌基准 '+num(medianValidation.flatMae*100,3)+' 个百分点。模型只使用已公布的历史净值。</p>':'';
- const v2=['bond-fit-v2','bond-fit-v3','bond-fit-v4'].includes(method);
+ const v2=['bond-fit-v2','bond-fit-v3','bond-fit-v4','bond-fit-v5'].includes(method);
  const bp=v=>Number.isFinite(v)?(v*100).toFixed(4)+'%':'—';
  const validation=src?.validation??src?.adaptive?.validation;
  const rows=src&&Array.isArray(c)?[
@@ -391,10 +390,12 @@ function bondFitPanel(f){
  const curveDetails=curve?'<p class="muted">'+esc(curve.date)+' '+esc(curve.time)+' 银行间曲线参考 '+bp(curve.return)+' · 同类曲线覆盖 '+num(curve.directCoverage*100,1)+'% · '+(curve.preferred?'该时段已通过与指数参考的误差比较':'该时段指数参考可用时优先展示指数值')+'</p>'+tenorDetails:'';
  const reason=r?.proxyMismatch?r.unavailable:src?.adaptive?.reason??(!bh?.disclosures?.length?'尚未取得季度券种配置，请在基金持仓中同步；当前沿用原三指数模型':'');
  const explanation=v2?'结合目标日前已公布的季度券种配置，用分期限国债、政策金融债、金融信用债、中票和存单财富指数拟合。按净值占比约束暴露，保留超过100%的债券敞口，以非负岭回归稳定系数，并比较不同滚动窗口。财富指数已含利息，不重复添加票息。':'原模型用国债、企债、转债三指数拟合。纯债基金的主要券种缺少对应指数时，原模型需要通过近30日逐日误差验证才能继续使用。截距包含未被指数解释的平均收益，不能视作单独票息。';
- const modelDetails='<h3>拟合说明 · '+(method==='bond-fit-v4'?'超长债配置模型':method==='bond-fit-v3'?'稳定组合模型':v2?'持仓约束模型':'原三指数模型')+'</h3>'+blendDetails+curveDetails+'<p class="muted">'+explanation+' 样本至少60个且R²不低于0.3；新候选还须通过最近30日逐日验证的总体、近期及较大误差门槛。盘中仅参考，收盘确认后才封存，正式公布后分模型统计。季度持仓有滞后，历史验证不保证未来效果。</p>'+
+ const modelDetails='<h3>拟合说明 · '+(method==='bond-fit-v5'?'近期加权模型':method==='bond-fit-v4'?'超长债配置模型':method==='bond-fit-v3'?'稳定组合模型':v2?'持仓约束模型':'原三指数模型')+'</h3>'+blendDetails+curveDetails+'<p class="muted">'+explanation+' 样本至少60个且R²不低于0.3；新候选还须通过最近30日逐日验证的总体、近期及较大误差门槛。盘中仅参考，收盘确认后才封存，正式公布后分模型统计。季度持仓有滞后，历史验证不保证未来效果。</p>'+
   (reason?'<p class="note">'+esc(reason)+'</p>':'')+
   (d?'<p class="muted">本次配置依据：'+esc(d.asOf)+' 季报，'+esc(d.publishedAt)+' 公布；债券占净值 '+num(d.categories?.total,2)+'%。</p>':'')+
   (validation?'<p class="muted">选择候选时使用此前 '+num(validation.count,0)+' 个净值日（'+esc(validation.from)+' 至 '+esc(validation.to)+'）：原模型平均误差 '+num(validation.baselineMae*100,4)+'、候选 '+num(validation.candidateMae*100,4)+' 个百分点。这是当前历史数据重建的模型选择结果，不是独立的未来成绩。</p>':'')+
+  (method==='bond-fit-v5'?'<p class="muted">使用最近60个有效样本，每隔10个样本权重减半。替换正式模型须使此前30日平均绝对误差降低至少5%且至少降低0.0025个百分点，最大和近期误差均不增加。两个候选均超过最大误差上限时，可优先显示近期和最大误差较小的低可信参考，仍暂停封存。</p>':'')+
+  (validation?.weakBaseline?'<p class="muted">三指数拟合较弱，仅用于历史对照。八因子候选还须比零涨跌基准的平均误差（'+num(validation.flatMae*100,4)+' 个百分点）低至少5%。</p>':'')+
   (method==='bond-fit-v4'?'<p class="muted">已披露超长特别国债占净值 '+num(d?.durationHint?.governmentWeight,2)+'%，对应部分以30年国债财富指数作软先验，其余国债保留短中期配置；不把前五大持仓放大为整个组合，也不假定每只债券恰为30年。候选须降低此前30日平均误差，且最大、近期误差均不增加才采用。</p>':'')+
   bondErrorPanel(src,f.record?.forecast?.model?.return??r?.return)+
   (rows.length?'<div class="tablewrap"><table><thead><tr><th>项目</th><th>数值</th></tr></thead><tbody>'+rows.map(([k,v])=>'<tr><td>'+k+'</td><td>'+v+'</td></tr>').join('')+'</tbody></table></div>':'<p class="muted">'+esc(r?.unavailable??f.modelError??'暂无拟合结果')+'</p>');
@@ -615,6 +616,18 @@ function renderPicker(){
 }
 $('#compareSearch').oninput=renderPicker;
 $('#compareSelected').onclick=e=>{const button=e.target.closest('[data-unselect]');if(!button)return;comparing.delete(button.dataset.unselect);renderPicker();renderComparison();document.dispatchEvent(new CustomEvent('fund-selection',{detail:[...comparing]}));};
+$('#openInvestments').onclick=async()=>{
+ try{
+  const {openInvestments}=await import('./portfolio.js?v=20261214-bond-income');
+  await openInvestments(api);
+ }catch(e){notice('定投管理未能加载。'+e.message);}
+};
+$('#openPortfolio').onclick=async()=>{
+ try{
+  const {openPortfolio}=await import('./portfolio.js?v=20261214-bond-income');
+  await openPortfolio(api);
+ }catch(e){notice('持仓收益未能加载，请通过托盘重启后台并刷新页面。'+e.message);}
+};
 $('#openCompare').onclick=()=>{$('#compareSearch').value='';renderPicker();$('#compareDialog').showModal();};
 $('#closeCompare').onclick=()=>$('#compareDialog').close();
 $('#comparePicker').onchange=e=>{const target=e.target;if(!target.dataset.compare)return;if(target.checked){if(comparing.size>=8){target.checked=false;$('#compareSearchStatus').textContent='最多同时对比8只基金，请先取消已选基金。';return;}comparing.add(target.dataset.compare);}else comparing.delete(target.dataset.compare);renderPicker();renderComparison();document.dispatchEvent(new CustomEvent('fund-selection',{detail:[...comparing]}));};
@@ -660,108 +673,3 @@ function renderIndexDetail(f){
   ])}`;
  $('#closeDetail').onclick=()=>{selected=null;$('#detailDialog').close();};
 }
-
-
-
-$('#exportImage').onclick=async()=>{
- if(busy||!items.length){notice('请等待基金数据加载完成后再导出');return;}
- const exportItems=items.filter(f=>f.code!=='019305'&&!f.bond&&!f.index&&!f.indexQuote&&!/债|联接|指数/.test(f.name));
- const exportActual=f=>[f.record?.actual,f.latestNav].find(row=>row?.date===(f.navEstimate?.to??f.date)&&Number.isFinite(navReturnValue(row)))??null;
- const actualKey=f=>{const a=exportActual(f);return [a?.returnFrom??a?.previousDate??('unknown-'+f.code),a?.returnTo??a?.date??f.date,'CNY'].join(':');};
- const estimateKey=f=>[f.navEstimate?.from??'unknown',f.navEstimate?.asOf??f.date,'CNY'].join(':');
- const allActualUpdated=exportItems.every(f=>Number.isFinite(navReturnValue(exportActual(f))))&&new Set(exportItems.map(actualKey)).size===1;
- const sameEstimatePeriod=new Set(exportItems.map(estimateKey)).size===1;
- const mixedOfficialPeriods=new Set(exportItems.filter(f=>exportActual(f)).map(actualKey)).size>1;
- const sortReturn=f=>{
-  const value=allActualUpdated?navReturnValue(exportActual(f)):f.navEstimate?.return;
-  return Number.isFinite(value)?value:-Infinity;
- };
- exportItems.sort((a,b)=>{
-  const groupA=allActualUpdated?'':estimateKey(a),groupB=allActualUpdated?'':estimateKey(b);
-  if(groupA!==groupB)return groupA.localeCompare(groupB);
-  const left=sortReturn(a),right=sortReturn(b);return left===right?0:right-left;
- });
- if(!exportItems.length){notice('没有符合图片导出条件的基金');return;}
- const exportButton=$('#exportImage');if(exportButton.disabled)return;exportButton.disabled=true;
- const progressDialog=document.createElement('dialog');progressDialog.className='exportProgress';progressDialog.setAttribute('aria-label','图片导出提示');
- const progressTitle=document.createElement('h2');progressTitle.textContent='正在导出图片';
- const progressText=document.createElement('p');progressText.setAttribute('role','status');progressText.textContent='正在获取导出图片的指数行情…';
- const progressBar=document.createElement('progress');progressBar.setAttribute('aria-label','图片导出进度');
- const dismiss=document.createElement('button');dismiss.textContent='关闭提示';dismiss.onclick=()=>progressDialog.close();
- progressDialog.append(progressTitle,progressText,progressBar,dismiss);document.body.append(progressDialog);progressDialog.showModal();
- try{
-  await document.fonts.ready;
-  const holidayData=await api('/api/export-data');
-  let canvas;
-  if(holidayData.holiday&&!exportItems.some(f=>f.navEstimate?.to)){
-   canvas=await drawHolidayExport(holidayData,{api,pct,document});
-  }else{
-  const windows=[...new Map(exportItems.map(f=>{const w={date:f.navEstimate?.asOf??f.date,...(f.navEstimate?.from?{from:f.navEstimate.from}:{}),target:f.navEstimate?.to??f.date,mode:f.navEstimate?.mode};return [JSON.stringify(w),w];})).values()];
-  const marketData=await api('/api/export-indices',{method:'POST',body:JSON.stringify({windows,currency:'CNY'})});
-  const marketHeight=windows.length*90+(!sameEstimatePeriod||mixedOfficialPeriods?28:0);
-  const tableTop=28+marketHeight,headerHeight=48,rowTop=tableTop+headerHeight;
-  canvas=document.createElement('canvas');const scale=2,width=1500,rowHeight=64;
-  const height=rowTop+exportItems.length*rowHeight+24;
-  canvas.width=width*scale;canvas.height=height*scale;
-  const ctx=canvas.getContext('2d');ctx.scale(scale,scale);
-  ctx.fillStyle='#ffffff';ctx.fillRect(0,0,width,height);
-  const write=(text,x,y,size=18,fill='#17365e')=>{ctx.font=`${size}px "Microsoft YaHei", sans-serif`;ctx.fillStyle=fill;ctx.fillText(text,x,y);};
-  let marketY=24;
-  if(!sameEstimatePeriod||mixedOfficialPeriods){write('各基金收益区间不同或未确认，按预估区间分组；公布涨跌不能直接排名',32,marketY,16,'#62748c');marketY+=28;}
-  for(const window of windows){
-   const quote=marketData.items.find(w=>w.date===window.date&&(w.from??null)===(window.from??null));
-   const blockHeight=78,gap=12,leftW=300,tileW=(width-48-leftW-4*gap)/4;
-   ctx.fillStyle='#eef4ff';ctx.fillRect(24,marketY,leftW,blockHeight);
-   const period=navPeriodLabel({from:window.from,to:window.target,mode:window.mode??(window.from?'cumulative':'daily')});
-   write(period+(window.mode==='cumulative'?'合计预估':'预估'),40,marketY+31,22);
-   if(window.date<window.target)write('已计入到 '+window.date+' 的行情，尚未算完',40,marketY+58,14,'#62748c');
-   ['IXIC','NDX','SPX'].forEach((id,i)=>{
-    const x=24+leftW+gap+i*(tileW+gap),q=quote?.indices.find(q=>q.id===id);
-    ctx.fillStyle='#eef4ff';ctx.fillRect(x,marketY,tileW,blockHeight);
-    write(q?.name??id,x+14,marketY+28,18);
-    const cU=q?.usdValue??null,cR=q?.value??null,halfTile=tileW/2;
-    write('美',x+14,marketY+58,12,'#62748c');
-    write(pct(cU),x+30,marketY+58,20,cU>0?'#bc324b':cU<0?'#278363':'#62748c');
-    write('人',x+halfTile+8,marketY+58,12,'#62748c');
-    write(pct(cR),x+halfTile+24,marketY+58,20,cR>0?'#bc324b':cR<0?'#278363':'#62748c');
-   });
-   const fxq=quote?.fx,fxX=24+leftW+gap+3*(tileW+gap);
-   ctx.fillStyle='#eef4ff';ctx.fillRect(fxX,marketY,tileW,blockHeight);
-   write(fxq?.source==='人民币中间价'?'美元/人民币 · 中间价':'美元/人民币 · 参考',fxX+14,marketY+28,16);
-   write(fxq&&Number.isFinite(fxq.value)?pct(fxq.value):'缺汇率',fxX+14,marketY+58,20,fxq&&fxq.value>0?'#bc324b':fxq&&fxq.value<0?'#278363':'#62748c');
-   marketY+=blockHeight+12;
-  }
-  const xs=[32,190,950,1250];
-  ctx.fillStyle='#e9eff8';ctx.fillRect(24,tableTop,width-48,headerHeight);
-  ['基金代码','基金名称','预估涨跌','公布涨跌'].forEach((v,i)=>write(v,xs[i],tableTop+30));
-  exportItems.forEach((f,i)=>{
-   const y=rowTop+i*rowHeight,a=exportActual(f);
-   ctx.fillStyle=f.bond?'#eef8f2':f.index||f.indexQuote?'#eef4ff':i%2?'#f7f5fa':'#ffffff';ctx.fillRect(24,y,width-48,rowHeight);
-   write(f.code,xs[0],y+36);
-   ctx.font='18px "Microsoft YaHei", sans-serif';
-   let line='',lines=[];for(const ch of f.name){if(ctx.measureText(line+ch).width>550){lines.push(line);line=ch;}else line+=ch;}if(line)lines.push(line);
-   lines.slice(0,2).forEach((v,n)=>write(v,xs[1],y+30+n*24));
-   const value=f.navEstimate?.return;
-   write(Number.isFinite(value)?pct(value):'—',xs[2],y+36,21,value>0?'#bc324b':value<0?'#278363':'#62748c');
-   const actualValue=navReturnValue(a);
-   write(Number.isFinite(actualValue)?pct(actualValue):'—',xs[3],y+36,21,actualValue>0?'#bc324b':actualValue<0?'#278363':'#62748c');
-
-   if(f.stale||f.error)write('缓存 / 刷新异常',xs[0],y+56,12,'#a45d21');
-   if(f.modelError)write(f.modelError.slice(0,46),xs[1],y+rowHeight-5,11,'#a45d21');
-  });
-  // Single large diagonal watermark above all content, subtle but visible.
-  ctx.save();ctx.translate(width/2,height/2);ctx.rotate(-20*Math.PI/180);
-  ctx.fillStyle='rgba(23,54,94,0.08)';ctx.font=`700 ${Math.min(96,Math.round(width/14))}px "Microsoft YaHei", sans-serif`;ctx.textAlign='center';
-  ctx.fillText('净值观察台 · QDII HELP',0,0);
-  ctx.restore();ctx.textAlign='left';
-  }
-  const url=canvas.toDataURL('image/png'),dialog=document.createElement('dialog');dialog.className='exportPreview';
-  const heading=document.createElement('h2');heading.textContent='涨跌图片预览';
-  const close=document.createElement('button');close.textContent='关闭';close.setAttribute('data-action','neutral');close.onclick=()=>dialog.close();
-  const img=document.createElement('img');img.src=url;img.alt=holidayData.holiday?'国内假期各交易日预估与假期累计列表':'基金交易日期、名称、代码、预估涨跌与实际涨跌列表';
-  const download=document.createElement('a');download.href=url;download.download=(holidayData.holiday?'假期预估-':'基金涨跌-')+holidayData.today+'.png';download.textContent='下载 PNG 图片';
-  const header=document.createElement('div');header.className='dialoghead';const actions=document.createElement('div');actions.className='previewActions';actions.append(download,close);header.append(heading,actions);
-  const content=document.createElement('div');content.className='exportPreviewBody';content.tabIndex=0;content.ariaLabel='涨跌图片，可滚动查看';content.append(img);
-  dialog.append(header,content);dialog.addEventListener('close',()=>dialog.remove());document.body.append(dialog);progressDialog.close();progressDialog.remove();dialog.showModal();
- }catch(e){progressTitle.textContent='图片导出失败';progressText.textContent=e.message;progressBar.hidden=true;dismiss.textContent='关闭';progressDialog.addEventListener('close',()=>progressDialog.remove());if(!progressDialog.open)progressDialog.showModal();}finally{exportButton.disabled=false;}
-};

@@ -7,7 +7,7 @@ function screen(f){
  const ctx=vm.createContext({...details,bondReferenceState,$:get,detailHistories:new Map(),detailDays:90,detailChartMode:'periodic',contributionMode:'cumulative',contributionPage:1,quoteFilter:'all',items:[f,{code:'222222',name:'Other',record:{},latestHoldings:{rows:[]}}],comparing:new Set([f.code,'222222']),
   esc:s=>String(s??''),num:(v,d=4)=>Number.isFinite(v)?v.toFixed(d):'—',pct:v=>Number.isFinite(v)?(v*100).toFixed(2)+'%':'—',color:()=>'',calibrationBadge:()=>'',calibrationTile:()=>'',valuationFxTile:()=>'',fxReferenceNote:()=>'',detailTabs:sections=>sections.map(s=>s.html).join(''),detailHistoryPanel:()=>'',accuracyContent:()=>'',selected:null});
  vm.runInContext(source.slice(source.indexOf('function hasPublishedReturn('),source.indexOf("let detailTab='overview';")),ctx);
- vm.runInContext(source.slice(source.indexOf('function renderIndexDetail('),source.indexOf("$('#exportImage').onclick=")),ctx);
+ vm.runInContext(source.slice(source.indexOf('function renderIndexDetail(')),ctx);
  vm.runInContext(source.slice(source.indexOf('function renderDetail('),source.indexOf('async function refresh(')),ctx);
  vm.runInContext(source.slice(source.indexOf('function renderComparison('),source.indexOf("$('#detail').addEventListener('click'")),ctx);
  ctx.f=f;vm.runInContext('renderDetail(f);renderComparison()',ctx);return {detail:get('#detail').innerHTML,comparison:get('#comparison').innerHTML};

@@ -7,7 +7,7 @@ import path from 'node:path';
 import {Store} from '../lib/store.mjs';
 import {forecastStats} from '../lib/forecast-stats.mjs';
 import {evidenceStats} from '../lib/model-evidence.mjs';
-import {forecastHistory} from '../lib/holiday-export.mjs';
+import {forecastHistory} from '../lib/forecast-history.mjs';
 import {invalidateForecasts} from '../lib/forecast-policy.mjs';
 import {replaySealedForecasts} from '../lib/replay-audit.mjs';
 
