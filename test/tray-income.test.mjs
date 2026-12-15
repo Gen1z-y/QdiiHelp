@@ -26,6 +26,17 @@ test('正式收益用期初份额和净值差，定投当天不计新增本金�
  assert.equal(rows({position:{...position,amount:0}}).actualIncome,20);
 });
 
+test('弹窗按实际持仓筛选，首笔定投确认即显示，暂停后保留已确认份额',()=>{
+ const plan={start:latest.date,frequency:'weekly',amount:100};
+ const onlyPlan={...start,amount:0,plans:[plan]};
+ assert.equal(rows({position:onlyPlan,series:[first,start]}),null);
+ assert.equal(rows({position:{...onlyPlan,prepaidDates:[latest.date]},series:[first,start]}),null);
+ assert.equal(rows({position:{...onlyPlan,skipped:[latest.date]}}),null);
+ assert.equal(rows({position:onlyPlan}).actualIncome,null);
+ assert.equal(rows({position:{...onlyPlan,plans:[{...plan,end:latest.date}]}}).code,code);
+ assert.equal(rows({position,series:[]}).code,code);
+});
+
 test('跨净值日只保留一行合计，分别统计已计入的正式和预估金额',()=>{
  const pending={...item,estimate:.02,estimateFrom:first.date,estimateTo:item.date};
  const unpriced=rows({series:[first,start],item:pending});
@@ -38,8 +49,8 @@ test('跨净值日只保留一行合计，分别统计已计入的正式和预�
  assert.equal('difference' in snap.items[0],false);
  assert.deepEqual(snap.total.estimate,{count:3,value:453.3});
  assert.deepEqual(snap.total.actual,{count:3,value:540});
- assert.equal(untracked.incomeNote,'未录入');
- assert.equal(untracked.actual,.0198);
+ assert.equal(untracked,null);
+ assert.equal(snap.items.length,4);
  assert.equal(unpriced.actualIncome,null);
  assert.equal(rows({series:[first,start],item:pending,allowEstimate:false}).estimateIncome,null);
  assert.equal(incomeSnapshot([untracked]).total.actual.value,null);
@@ -102,9 +113,9 @@ test('美股和债基跨净值日分列小计，正式金额不混用预估，�
  assert.deepEqual(incomeSnapshot([absent]).breakdown,[]);
 });
 
-test('托盘按页面基金类型配色，债基优先，未录入和美股持仓不改变类型',()=>{
+test('托盘按页面基金类型配色，债基优先，美股持仓不改变类型',()=>{
  assert.equal(rows({view:{bond:true,index:true}}).fundType,'bond');
- assert.equal(rows({view:{index:true},position:null}).fundType,'index');
+ assert.equal(rows({view:{index:true}}).fundType,'index');
  assert.equal(rows({view:{indexQuote:{id:'NDX'}}}).fundType,'index');
  const stock=rows({view:{plan:{exposure:{known:true,markets:['US']}}}});
  assert.equal(stock.incomeGroup,'美股');

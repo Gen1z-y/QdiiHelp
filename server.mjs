@@ -340,9 +340,9 @@ function decorate(view,history,target){
  item.forecastHistory=item.forecastHistory.filter(r=>!session(r.date,'CN').closed).map(r=>{const estimate=navEstimate({date:r.date,record:store.data.records[view.code+':'+r.date]});return {...r,value:estimate.partial?null:estimate.return};});
  item.stats={...item.stats,pairs:item.stats.pairs.filter(r=>!session(r.date,'CN').closed||Number.isFinite(r.actual)).map(r=>{const estimate=navEstimate({date:r.date,record:store.data.records[view.code+':'+r.date]});return {...r,forecast:estimate.partial?null:estimate.return};})};return item;
 }
-function snapshotViews(date,includeUnloaded=false){
+function snapshotViews(date,includeUnloaded=false,codes=store.data.watchlist){
  const attempts=refreshTasks.list().flatMap(run=>run.items??[]);
- return store.data.watchlist.flatMap(code=>{
+ return codes.flatMap(code=>{
   const known=Object.values(store.data.lastView).filter(v=>v.code===code).sort((a,b)=>(b.checkedAt??'').localeCompare(a.checkedAt??''))[0];
   const bond=known?.bond??(includeUnloaded&&profileIsBond(code));
   const plan=date==='auto'&&!bond?fundPlan(code):null;
@@ -451,7 +451,8 @@ async function changePosition(input,remove){
 
 async function trayFunds(income=false){
  const positions=store.data.portfolioEntries??{},history=new Map();
- await mapLimit(store.data.watchlist,async code=>{
+ const codes=income?store.data.watchlist.filter(code=>positions[code]):store.data.watchlist;
+ await mapLimit(codes,async code=>{
   const h=usePostgres?await store.readHistory(code,{recent:true}):income?savedHistory(code,historyRoot):null;
   if(!income)return;
   const start=positions[code]?.date;
@@ -459,7 +460,7 @@ async function trayFunds(income=false){
   history.set(code,full?.rows??[]);
  },4);
  const now=new Date(),today=chinaDate(now);
- const rows=snapshotViews('auto',true).map(({view})=>{
+ const rows=snapshotViews('auto',true,codes).map(({view})=>{
   const estimate=navEstimate(view),actual=publishedPeriod(view.record?.actual);
   const reference=view.bond&&estimate.return===null?bondReferenceState({
    ...view,...bondDisplayValues(view,view.date,fundRecords(view.code),now),
@@ -483,9 +484,6 @@ async function trayFunds(income=false){
   return incomeRow({item,view,position:positions[view.code],series,records,today,allowEstimate});
  });
  if(!income)return {items:rows};
- // Keep the watchlist order within each group, even while income is pending.
- const unentered=row=>positions[row.code]?0:1;
- rows.sort((a,b)=>unentered(a)-unentered(b));
  return incomeSnapshot(rows);
 }
 async function list(...args){

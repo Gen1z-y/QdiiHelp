@@ -81,6 +81,12 @@ test('持仓独立保存、重载、旧页面保护、跨站保护和清除',asy
   assert.equal(calibrated.items[0].investment.entries.some(e=>e.date===terms.start),false);
   await api('DELETE',{code,id:calibrated.items[0].position.id});
   assert.equal((await api()).summary.count,0);
+  const empty=await requestJson('/api/tray/funds?income=1');
+  assert.deepEqual(empty.items,[]);
+  assert.deepEqual(empty.breakdown,[]);
+  assert.equal(empty.total.date,null);
+  assert.deepEqual(empty.total.actual,{count:0,value:null});
+  assert.deepEqual(empty.total.estimate,{count:0,value:null});
   const disk=new Store(file).data;
   assert.deepEqual(disk.portfolioEntries,{});assert.deepEqual(disk.watchlist,[code]);
  }finally{await app.shutdown();}

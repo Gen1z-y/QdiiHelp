@@ -29,7 +29,12 @@ test('desktop preserves an expired same-day curve with its timestamp until the t
  }]));
  const reference=value=>({indexDate:target,return:value,factors:['000012','000013','000832'].map(symbol=>({symbol,date:target,dayReturn:0}))});
  fs.writeFileSync(process.env.QDII_DATA_FILE,JSON.stringify({version:1,watchlist:codes,records,lastView,
-  portfolioEntries:Object.fromEntries(['222222','444444'].map(code=>[code,{amount:10000,cost:10000,date:prior,value:1}])),
+  fundGroups:{'111111':'held','222222':'watch','333333':'held','444444':'held'},
+  portfolioEntries:{
+   '222222':{amount:10000,cost:10000,date:prior,value:1},
+   '333333':{amount:0,date:prior,value:1,plans:[{start:'2026-12-01',frequency:'daily',amount:100}]},
+   '444444':{amount:0,date:prior,value:1,plans:[{start:prior,frequency:'weekly',amount:10000}]}
+  },
   bondHoldingsSnapshots:{'444444':{disclosures:[{schema:1,asOf:'2026-09-30',publishedAt:'2026-10-27',stockWeight:0,
    categories:{government:10,financial:90,policy:90,convertible:0,total:100}}]}},bondRefs:{
   '111111':reference(.00044),
@@ -54,7 +59,7 @@ test('desktop preserves an expired same-day curve with its timestamp until the t
   }
   const panel=async()=>await (await fetchLocally(url+'?income=1')).json();
   const dayPanel=await panel();
-  const panelOrder=['222222','444444','111111','333333'];
+  const panelOrder=['222222','444444'];
   assert.deepEqual(dayPanel.items.map(item=>item.code),panelOrder);
   assert.equal(dayPanel.items[1].estimateIncome,1.5);
   assert.equal(dayPanel.items[1].estimateLabel,null);
