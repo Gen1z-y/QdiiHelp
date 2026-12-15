@@ -78,3 +78,42 @@ test('两只短债按原始涨跌幅折算，十只基金计八笔有效预估�
  items[0].actualIncome=0;
  assert.deepEqual(incomeSnapshot(items).total.actual,{count:1,value:0});
 });
+
+test('美股和债基跨净值日分列小计，正式金额不混用预估，缺值和零分开',()=>{
+ const us=rows({view:{name:'模拟纳斯达克100指数(QDII)A'}});
+ const sp=rows({view:{name:'模拟标普500指数(QDII)C'}});
+ const bond=rows({view:{bond:true}});
+ const absent=rows({position:null});
+ const amounts=[
+  {...us,date:first.date,estimateIncome:120,actualIncome:0},
+  {...sp,date:first.date,estimateIncome:-10,actualIncome:-2.55},
+  {...bond,estimateIncome:40,actualIncome:null,actualTo:null},
+  absent
+ ];
+ const {total,breakdown}=incomeSnapshot(amounts);
+ assert.deepEqual(total,{date:null,estimate:{count:3,value:150},actual:{count:2,value:-2.55}});
+ assert.deepEqual(breakdown,[
+  {name:'美股',estimate:{count:2,value:110},actual:{count:2,value:-2.55},pending:0},
+  {name:'债基',estimate:{count:1,value:40},actual:{count:0,value:null},pending:1}
+ ]);
+ const published=incomeSnapshot([...amounts,{...bond,estimateIncome:null,actualIncome:0}]);
+ assert.deepEqual(published.breakdown[1].actual,{count:1,value:0});
+ assert.equal(published.breakdown[1].pending,1);
+ assert.deepEqual(incomeSnapshot([absent]).breakdown,[]);
+});
+
+test('托盘按页面基金类型配色，债基优先，未录入和美股持仓不改变类型',()=>{
+ assert.equal(rows({view:{bond:true,index:true}}).fundType,'bond');
+ assert.equal(rows({view:{index:true},position:null}).fundType,'index');
+ assert.equal(rows({view:{indexQuote:{id:'NDX'}}}).fundType,'index');
+ const stock=rows({view:{plan:{exposure:{known:true,markets:['US']}}}});
+ assert.equal(stock.incomeGroup,'美股');
+ assert.equal(stock.fundType,'stock');
+});
+
+test('根据跟踪指数和已知敞口识别美股，其他市场不混入美股或债基',()=>{
+ const equity=markets=>rows({view:{plan:{exposure:{known:true,markets}}}});
+ const snap=incomeSnapshot([equity(['HK']),equity(['US']),equity(['US','HK']),rows()]);
+ assert.deepEqual(snap.breakdown.map(g=>[g.name,g.actual.value]),[['美股',220],['其他',660]]);
+ assert.equal(snap.total.actual.value,880);
+});

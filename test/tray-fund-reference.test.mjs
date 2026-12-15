@@ -54,12 +54,15 @@ test('desktop preserves an expired same-day curve with its timestamp until the t
   }
   const panel=async()=>await (await fetchLocally(url+'?income=1')).json();
   const dayPanel=await panel();
-  assert.equal(dayPanel.items[3].estimateIncome,1.5);
-  assert.equal(dayPanel.items[3].estimateLabel,null);
-  assert.equal(dayPanel.items[3].incomeNote,undefined);
-  assert.doesNotMatch(dayPanel.items[3].estimateNote,/局部/);
-  assert.equal(dayPanel.items[1].estimateIncome,-0.4);
+  const panelOrder=['222222','444444','111111','333333'];
+  assert.deepEqual(dayPanel.items.map(item=>item.code),panelOrder);
+  assert.equal(dayPanel.items[1].estimateIncome,1.5);
+  assert.equal(dayPanel.items[1].estimateLabel,null);
+  assert.equal(dayPanel.items[1].incomeNote,undefined);
+  assert.doesNotMatch(dayPanel.items[1].estimateNote,/局部/);
+  assert.equal(dayPanel.items[0].estimateIncome,-0.4);
   assert.deepEqual(dayPanel.total.estimate,{count:2,value:1.1});
+  assert.deepEqual(dayPanel.breakdown,[{name:'债基',estimate:dayPanel.total.estimate,actual:dayPanel.total.actual,pending:2}]);
   const holdings=await (await fetchLocally(url.replace('/tray/funds','/portfolio'))).json();
   assert.equal(holdings.items[3].result.pending.amount,1.5);
   assert.equal(holdings.items[3].result.pending.label,'预估');
@@ -77,8 +80,9 @@ test('desktop preserves an expired same-day curve with its timestamp until the t
   now=target+'T21:30:00+08:00';
   const evening=await desktop();
   const late=await panel();
-  assert.equal(late.items[1].incomeNote,'过期 -0.40 元');
-  assert.equal(late.items[3].incomeNote,'过期 +1.50 元');
+  assert.deepEqual(late.items.map(item=>item.code),panelOrder);
+  assert.equal(late.items[0].incomeNote,'过期 -0.40 元');
+  assert.equal(late.items[1].incomeNote,'过期 +1.50 元');
   assert.equal(late.total.estimate.value,null);
   assert.deepEqual(evening.map(item=>item.estimate),[.00044,-.00004,.0007,.00015]);
   assert.equal(evening[1].estimateLabel,null);

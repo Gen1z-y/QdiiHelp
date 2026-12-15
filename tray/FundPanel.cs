@@ -12,6 +12,7 @@ internal sealed class FundPanel : Form
     const int HeaderHeight = 54;
     const int FooterHeight = 30;
     const int RowHeight = 48;
+    const int SummaryHeight = 24;
     const int SlideMilliseconds = 185;
     const int MouseLowLevel = 14;
     static readonly Color Ink = Color.FromArgb(26, 45, 58);
@@ -38,7 +39,7 @@ internal sealed class FundPanel : Form
     double reveal, slideFrom;
     bool outsideClickQueued;
     FundPanelItem[] items = new FundPanelItem[0];
-    int tableRowCount = 1;
+    IncomeGroup[] breakdown = new IncomeGroup[0];
     bool hasSnapshot;
 
     public bool Expanded { get; private set; }
@@ -178,6 +179,7 @@ internal sealed class FundPanel : Form
     {
         items = next.items;
         total = next.total;
+        breakdown = next.breakdown ?? new IncomeGroup[0];
         hasSnapshot = true;
         RebuildRows();
     }
@@ -270,7 +272,7 @@ internal sealed class FundPanel : Form
         int contentWidth = Math.Max(0, Math.Min(538, work.Width) - ArrowWidth);
         int visibleWidth = (int)Math.Round(contentWidth * reveal);
         int width = ArrowWidth + visibleWidth;
-        int height = visibleWidth > 0 ? Math.Min(work.Height, HeaderHeight + FooterHeight + RowHeight * tableRowCount) : ArrowHeight;
+        int height = visibleWidth > 0 ? Math.Min(work.Height, HeaderHeight + FooterHeight + table.Height) : ArrowHeight;
         var bounds = new Rectangle(work.Right - width, work.Top + (work.Height - height) / 2, width, height);
         bool resized = Size != bounds.Size;
         if (Bounds != bounds) Bounds = bounds;
@@ -324,10 +326,15 @@ internal sealed class FundPanel : Form
         }
         bool showTotal = total != null && items.Length > 0;
         table.RowStyles.Clear();
-        tableRowCount = 1 + Math.Max(1, items.Length) + (showTotal ? 1 : 0);
-        table.RowCount = tableRowCount;
-        for (int r = 0; r < tableRowCount; r++) table.RowStyles.Add(new RowStyle(SizeType.Absolute, RowHeight));
-        table.Height = RowHeight * tableRowCount;
+        int summaryRows = showTotal ? 1 + breakdown.Length : 0;
+        int fullRows = 1 + Math.Max(1, items.Length);
+        table.RowCount = fullRows + summaryRows;
+        for (int r = 0; r < table.RowCount; r++)
+        {
+            bool summary = r > 0 && r <= summaryRows;
+            table.RowStyles.Add(new RowStyle(SizeType.Absolute, summary ? SummaryHeight : RowHeight));
+        }
+        table.Height = RowHeight * fullRows + SummaryHeight * summaryRows;
         AddCell(0, 0, "基金  /  净值日", Muted);
         AddCell(1, 0, "预估收益 (元)", Muted);
         AddCell(2, 0, "正式收益 (元)", Muted);
@@ -335,11 +342,11 @@ internal sealed class FundPanel : Form
         if (showTotal)
         {
             string note = total.date ?? "跨净值日汇总";
-            string hint = "每只基金只取当前一行，预估和正式收益分别合计。未录入、仅供参考或尚未公布的金额不计入。";
+            string hint = note + " · 预估计入 " + total.estimate.count + " 只，正式计入 " + total.actual.count + " 只";
             var cells = new[] {
-                AddCell(0, row, "最新合计", Accent, hint, note),
-                AddTotal(1, row, total.estimate, hint),
-                AddTotal(2, row, total.actual, hint)
+                AddCell(0, row, "最新合计", Accent, hint),
+                AddCell(1, row, Money(total.estimate.value), IncomeColor(total.estimate.value), hint),
+                AddCell(2, row, Money(total.actual.value), IncomeColor(total.actual.value), hint)
             };
             foreach (var cell in cells)
             {
@@ -348,6 +355,18 @@ internal sealed class FundPanel : Form
                 cell.Font = returnFont;
             }
             row++;
+            foreach (var group in breakdown)
+            {
+                string tip = group.name + " · 预估计入 " + group.estimate.count + " 只，正式计入 " + group.actual.count + " 只";
+                if (group.pending > 0) tip += "，待公布 " + group.pending + " 只";
+                string actual = !group.actual.value.HasValue && group.pending > 0 ? "待公布" : Money(group.actual.value);
+                var name = AddCell(0, row, group.name, Accent, tip);
+                name.Padding = new Padding(24, 0, 12, 0);
+                var estimateCell = AddCell(1, row, Money(group.estimate.value), IncomeColor(group.estimate.value), tip);
+                var actualCell = AddCell(2, row, actual, IncomeColor(group.actual.value), tip);
+                name.BackColor = estimateCell.BackColor = actualCell.BackColor = Color.FromArgb(241, 249, 248);
+                row++;
+            }
         }
         foreach (var item in items)
         {
@@ -357,8 +376,19 @@ internal sealed class FundPanel : Form
             string why = note == "未录入" ? "请在网页的「持仓收益」中录入金额和收益。" :
                 note == "录入前" ? "该区间早于当前持仓基准，不倒推收益。" :
                 note == "需校准" ? "净值修订、分红或折算，请校准持仓。" : note;
-            AddCell(0, row, name, Ink, name + " · " + item.code + "\n净值日 " + date + "\n" + why,
+            var nameCell = AddCell(0, row, name, Ink, name + " · " + item.code + "\n净值日 " + date + "\n" + why,
                 item.code + "  ·  " + date);
+            // Match the card background and accent in public/style.css.
+            if (item.fundType == "index")
+            {
+                nameCell.BackColor = ColorTranslator.FromHtml("#eef4ff");
+                nameCell.TypeAccent = ColorTranslator.FromHtml("#587dc6");
+            }
+            else if (item.fundType == "bond")
+            {
+                nameCell.BackColor = ColorTranslator.FromHtml("#eef8f2");
+                nameCell.TypeAccent = ColorTranslator.FromHtml("#519477");
+            }
             string estimateTip = Period(item.estimateFrom, item.estimateTo);
             if (!String.IsNullOrEmpty(item.estimateNote))
                 estimateTip = String.IsNullOrEmpty(estimateTip) ? item.estimateNote : estimateTip + "\n" + item.estimateNote;
@@ -387,12 +417,6 @@ internal sealed class FundPanel : Form
     {
         if (!value.HasValue) return "—";
         return value.Value.ToString("+#,##0.00;-#,##0.00;0.00", CultureInfo.InvariantCulture);
-    }
-
-    FundCell AddTotal(int column, int row, IncomeTotal total, string tip)
-    {
-        return AddCell(column, row, Money(total.value), IncomeColor(total.value), tip,
-            total.count > 0 ? "计入 " + total.count + " 只" : "暂无金额");
     }
 
     void AddIncome(int column, int row, double? amount, double? rate, string missing, string tip, string note)
@@ -438,6 +462,7 @@ internal sealed class FundPanel : Form
     {
         public string Detail { get; set; }
         public Font DetailFont { get; set; }
+        public Color TypeAccent { get; set; }
 
         protected override void OnPaint(PaintEventArgs args)
         {
@@ -447,6 +472,11 @@ internal sealed class FundPanel : Form
                 return;
             }
 
+            if (!TypeAccent.IsEmpty)
+            {
+                using (var brush = new SolidBrush(TypeAccent))
+                    args.Graphics.FillRectangle(brush, 0, 0, 4, ClientSize.Height);
+            }
             int width = Math.Max(0, ClientSize.Width - Padding.Horizontal);
             int split = ClientSize.Height * 55 / 100;
             var main = new Rectangle(Padding.Left, 0, width, split);
@@ -506,6 +536,7 @@ internal sealed class FundPanelSnapshot
 {
     public FundPanelItem[] items { get; set; }
     public IncomeSummary total { get; set; }
+    public IncomeGroup[] breakdown { get; set; }
 }
 
 internal sealed class IncomeTotal
@@ -514,15 +545,26 @@ internal sealed class IncomeTotal
     public int count { get; set; }
 }
 
-internal sealed class IncomeSummary
+internal sealed class IncomeSummary : IncomeAmounts
 {
     public string date { get; set; }
+}
+
+internal sealed class IncomeGroup : IncomeAmounts
+{
+    public string name { get; set; }
+    public int pending { get; set; }
+}
+
+internal class IncomeAmounts
+{
     public IncomeTotal estimate { get; set; }
     public IncomeTotal actual { get; set; }
 }
 
 internal sealed class FundPanelItem
 {
+    public string fundType { get; set; }
     public string code { get; set; }
     public string name { get; set; }
     public string date { get; set; }

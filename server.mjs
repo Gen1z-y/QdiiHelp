@@ -482,7 +482,11 @@ async function trayFunds(income=false){
    !estimate.provisional&&!estimate.referenceOnly&&!estimate.partial&&estimate.targetConfirmed);
   return incomeRow({item,view,position:positions[view.code],series,records,today,allowEstimate});
  });
- return income?incomeSnapshot(rows):{items:rows};
+ if(!income)return {items:rows};
+ // Keep the watchlist order within each group, even while income is pending.
+ const unentered=row=>positions[row.code]?0:1;
+ rows.sort((a,b)=>unentered(a)-unentered(b));
+ return incomeSnapshot(rows);
 }
 async function list(...args){
  if(holdingsSyncTask)await holdingsSyncTask;
