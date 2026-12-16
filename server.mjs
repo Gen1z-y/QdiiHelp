@@ -366,12 +366,6 @@ async function snapshot(date){
  return {date,items,serverTime:new Date().toISOString(),cached:true,fx:savedDisplayFx(date==='auto'?navObservation():date)};
 }
 // Personal balances stay out of public fund views, default tray responses.
-function bondAmountLabel(ref){
- if(!Number.isFinite(ref?.return))return null;
- const expired=ref.label.includes('过期')||ref.message?.includes('已过期');
- return expired?'过期':null;
-}
-
 async function portfolioRows(){
  const {watchlist,portfolioEntries={}}=store.data;
  const history=new Map();
@@ -397,8 +391,7 @@ async function portfolioRows(){
    const ref=bondReferenceState({...view,...bondDisplayValues(view,view.date,records,now),
     domesticClosure:bondObservation(today,view.latestNav?.date).closure},now);
    if(Number.isFinite(ref.return)){
-    const label=bondAmountLabel(ref);
-    pending={from:ref.from??view.base?.date??estimate.from,return:ref.return,label:label?label+'参考':ref.partial?'预估':ref.label};
+    pending={from:ref.from??view.base?.date??estimate.from,return:ref.return,label:ref.partial?'预估':ref.label};
    }
   }
   item.investment=investmentLedger(position,code,series,today);
@@ -474,14 +467,11 @@ async function trayFunds(income=false){
   if(!income)return item;
   const records=fundRecords(view.code);
   const series=navSeries(history.get(view.code)??[],view,Object.values(records),today);
-  if(hasReference){
-   item.estimateFrom=reference.from??view.base?.date??estimate.from;
-   item.estimateLabel=bondAmountLabel(reference);
-  }
+  if(hasReference)item.estimateFrom=reference.from??view.base?.date??estimate.from;
   if(view.bond&&Number.isFinite(item.estimate)&&(view.stale||view.error))item.estimateLabel='缓存';
-  const allowEstimate=!view.error&&!view.stale&&(hasReference?!item.estimateLabel:
+  const allowEstimate=!view.error&&!view.stale&&(hasReference||
    !estimate.provisional&&!estimate.referenceOnly&&!estimate.partial&&estimate.targetConfirmed);
-  return incomeRow({item,view,position:positions[view.code],series,records,today,allowEstimate});
+  return incomeRow({item,view,position:positions[view.code],series,records,today,allowEstimate,referenceOnly:reference?.expired});
  });
  if(!income)return {items:rows};
  return incomeSnapshot(rows);

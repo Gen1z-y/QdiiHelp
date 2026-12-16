@@ -116,9 +116,12 @@ test('公布后保留此前同一净值区间的曲线参考，并继续阻止�
  const bondCurve={date:target,baseDate:'2026-10-21',time:'10:10',return:.0007};
  for(const html of Object.values(screen(null,at('10:31').toISOString(),{bondCurve}))){
   assert.match(html,/0\.07%/);
-  assert.match(html,/曲线参考已过期/);
+  assert.match(html,/银行间曲线参考/);
+  assert.doesNotMatch(html,/过期/);
   assert.match(html,/银行间行情截至 10:10/);
  }
+ const savedIndex={date:target,capturedAt:target+'T10:05:00+08:00',return:.0002};
+ assert.equal(bondReferenceState({date:target,bondCurve,bondIndexReference:savedIndex},at('10:31')).return,savedIndex.return);
  for(const clock of [at('10:09').toISOString(),'2026-10-23T10:31:00+08:00']){
   for(const html of Object.values(screen(null,clock,{bondCurve})))assert.doesNotMatch(html,/0\.07%/);
  }
@@ -158,7 +161,9 @@ test('同区间曲线预估在正式净值公布后保留，完整参考优先',
  assert.equal(shown.return,.00025);
  assert.match(shown.label,/曲线预估.*36%/);
  assert.match(shown.message,/贡献/);
- assert.match(bondReferenceState(f,at('10:45')).message,/已过期/);
+ const later=bondReferenceState(f,at('10:45'));
+ assert.equal(later.label,shown.label);
+ assert.equal(later.message,shown.message);
  assert.equal(bondReferenceState({...f,bondReference:ref()},at('10:11')).return,-.0003);
  const actual={date:target,previousDate:partial.baseDate,dailyReturn:0};
  const published={...record,actual};

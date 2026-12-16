@@ -1,4 +1,4 @@
-import {bondReferenceState} from './bond-reference-display.js?v=20261214-bond-income';
+import {bondReferenceState} from './bond-reference-display.js?v=20261216-bond-display';
 import {requestJson,readLines,mountOperations,refreshSummary,refreshFailureNotice} from './request.js?v=20261124-refresh-result';
 import {reliability,reliabilityPanel,bondErrorPanel} from './forecast-details.js?v=20261214-bond-fit';
 import {pageRows,pagination,holdingsRows,holdingsResultRow,holdingsReadState,holdingsComparison,holdingsAnnouncementLinks,holdingsDateSummary,holdingsUpdatedFunds} from './holdings-ui.js?v=20261113-holdings-list';

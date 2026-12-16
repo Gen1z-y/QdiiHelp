@@ -10,11 +10,15 @@ function validPartialCurve(sample){
  return sample?.partial===true&&sample.coverage>0&&sample.coverage<=1;
 }
 
-function partialCurveReference(sample,ending='',sealed=false){
+function curveReference(curve){
+ return {return:curve.return,label:'银行间曲线参考',message:(curve.tenorLabel?curve.tenorLabel+' · ':'')+'银行间行情截至 '+curve.time};
+}
+
+function partialCurveReference(sample,sealed=false){
  const coverage=Math.round(sample.coverage*100)+'%';
  return {partial:true,from:sample.baseDate,return:sample.return,
   label:(sealed?'封存曲线预估':'曲线预估')+' · '+coverage,
-  message:'已覆盖券种的价格贡献 · 债券仓位覆盖 '+coverage+' · 行情截至 '+sample.time+ending};
+  message:'已覆盖券种的价格贡献 · 债券仓位覆盖 '+coverage+' · 行情截至 '+sample.time+(sealed?' · 正式净值获取前保存':'')};
 }
 
 export function sealedBondReference(record,date){
@@ -31,7 +35,7 @@ export function sealedBondReference(record,date){
  if(saved)return {from,return:saved.sample.return,label:'封存参考',message:saved.description+saved.time+' · 正式净值获取前保存'};
  const partial=record.bondPartialCurve;
  if(!validPartialCurve(partial)||partial.date!==date||partial.baseDate!==from||!validTime(partial.time)||!Number.isFinite(partial.return))return null;
- return partialCurveReference(partial,' · 正式净值获取前保存',true);
+ return partialCurveReference(partial,true);
 }
 
 export function bondReferenceState(f,now=new Date()){
@@ -55,13 +59,13 @@ export function bondReferenceState(f,now=new Date()){
  const fresh=age=>minutes<=1035&&age>=0&&age<=20;
  if(fresh(sampleAge(blend)))return {return:blend.return,label:'盘中综合参考',message:'指数与银行间曲线等权 · 行情截至 '+blend.time};
  const curveAge=sampleAge(curve);
- if(fresh(curveAge)&&(!current||curve.preferred))return {return:curve.return,label:'银行间曲线参考',message:(curve.tenorLabel?curve.tenorLabel+' · ':'')+'银行间行情截至 '+curve.time};
+ if(fresh(curveAge)&&(!current||curve.preferred))return curveReference(curve);
  if(!current&&!marketMessage&&!published&&index?.date===f.date&&validTime(indexTime)&&Number.isFinite(index.return))
   return {return:index.return,label:index.lowConfidence?'低可信参考':'指数拟合参考',message:'已保存的指数参考 · '+indexTime};
- if(!current&&curveAge>20)return {return:curve.return,label:'曲线参考已过期',message:'银行间行情截至 '+curve.time+' · 已过期，等待更新'};
+ if(!current&&curveAge>20)return {...curveReference(curve),expired:true};
  const partial=f.record?.bondPartialCurve,partialAge=sampleAge(partial);
  if(!current&&validPartialCurve(partial)&&partialAge>=0&&partial.baseDate&&(!f.base||f.base.date===partial.baseDate&&!f.base.provisional))
-  return partialCurveReference(partial,fresh(partialAge)?'':' · 已过期');
+  return {...partialCurveReference(partial),expired:!fresh(partialAge)};
  if(current&&r.adaptive?.status==='unreliable')return {return:r.return,label:'低可信参考',message:'历史误差较大 · 仅供参考，暂停封存'};
  return {return:current?r.return:null,label:current?(!published&&f.date===today&&minutes<900?'盘中参考':'指数拟合参考'):(message??'等待指数行情'),message:current?(published?'已公布 · 保留原参考':'指数拟合参考 · 等待收盘 / 公布'):(message??'等待目标日债券指数行情')};
 }

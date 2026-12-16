@@ -86,13 +86,20 @@ test('desktop preserves an expired same-day curve with its timestamp until the t
   const evening=await desktop();
   const late=await panel();
   assert.deepEqual(late.items.map(item=>item.code),panelOrder);
-  assert.equal(late.items[0].incomeNote,'过期 -0.40 元');
-  assert.equal(late.items[1].incomeNote,'过期 +1.50 元');
+  assert.deepEqual(late.items.map(item=>item.incomeNote),['-0.40 元','+1.50 元']);
+  for(const item of late.items){
+   assert.equal(item.estimateLabel,null);
+   assert.match(item.estimateNote,/参考金额未计入预估合计/);
+   assert.doesNotMatch(item.estimateNote,/过期/);
+  }
+  const lateHoldings=await (await fetchLocally(url.replace('/tray/funds','/portfolio'))).json();
+  assert.equal(lateHoldings.items[3].result.pending.label,'预估');
   assert.equal(late.total.estimate.value,null);
   assert.deepEqual(evening.map(item=>item.estimate),[.00044,-.00004,.0007,.00015]);
   assert.equal(evening[1].estimateLabel,null);
-  assert.match(evening[1].estimateNote,/已过期/);
-  assert.match(evening[3].estimateNote,/已过期/);
+  assert.doesNotMatch(evening[1].estimateNote,/过期/);
+  assert.doesNotMatch(evening[3].estimateNote,/过期/);
+  assert.match(evening[3].estimateNote,/15:53/);
   assert.equal(evening[3].estimateFrom,prior);
   assert.match(evening[1].estimateNote,/15:52/);
   assert.equal(evening[1].actual,null);
