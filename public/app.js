@@ -616,16 +616,25 @@ function renderPicker(){
 }
 $('#compareSearch').oninput=renderPicker;
 $('#compareSelected').onclick=e=>{const button=e.target.closest('[data-unselect]');if(!button)return;comparing.delete(button.dataset.unselect);renderPicker();renderComparison();document.dispatchEvent(new CustomEvent('fund-selection',{detail:[...comparing]}));};
+// Individual funds keep their home card type even when several types share one income group.
+async function ledgerApi(url,options){
+ const data=await api(url,options);
+ if(data?.items){
+  const types=new Map(items.map(f=>[f.code,fundTypeClass(f)]));
+  for(const item of data.items)item.cardClass=types.get(item.code)??'';
+ }
+ return data;
+}
 $('#openInvestments').onclick=async()=>{
  try{
-  const {openInvestments}=await import('./portfolio.js?v=20261214-bond-income');
-  await openInvestments(api);
+  const {openInvestments}=await import('./portfolio.js?v=20261216-income-dates');
+  await openInvestments(ledgerApi);
  }catch(e){notice('定投管理未能加载。'+e.message);}
 };
 $('#openPortfolio').onclick=async()=>{
  try{
-  const {openPortfolio}=await import('./portfolio.js?v=20261214-bond-income');
-  await openPortfolio(api);
+  const {openPortfolio}=await import('./portfolio.js?v=20261216-income-dates');
+  await openPortfolio(ledgerApi);
  }catch(e){notice('持仓收益未能加载，请通过托盘重启后台并刷新页面。'+e.message);}
 };
 $('#openCompare').onclick=()=>{$('#compareSearch').value='';renderPicker();$('#compareDialog').showModal();};

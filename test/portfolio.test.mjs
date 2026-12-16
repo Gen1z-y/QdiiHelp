@@ -24,6 +24,21 @@ test('组合按总成本算收益率，同日收益才能合计，混合日期�
  assert.equal(portfolioSummary([a,{...b,date:first.date}]).change,null);
  assert.equal(portfolioSummary([]).rate,null);
 });
+test('仅合计同区间的最近收益和待公布参考，保留零值并排除异常记录',()=>{
+ const a={date:'2026-12-14',amount:900,cost:1000,change:-12,changeFrom:'2026-12-11',pending:{date:'2026-12-15',amount:-3}};
+ const b={...a,amount:2100,cost:2000,change:7,pending:{date:'2026-12-15',amount:3}};
+ const s=portfolioSummary([a,b,{warning:'需核对'},{cost:0}]);
+ assert.equal(s.count,2);
+ assert.equal(s.excluded,1);
+ assert.equal(s.profit,0);
+ assert.equal(s.change,-5);
+ assert.deepEqual(s.pending,{date:'2026-12-15',amount:0});
+ assert.equal(portfolioSummary([a,{...b,changeFrom:'2026-12-10'}]).change,null);
+ assert.equal(portfolioSummary([a,{...b,date:'2026-12-13'}]).pending,null);
+ assert.equal(portfolioSummary([a,{...b,pending:null}]).pending,null);
+ assert.equal(portfolioSummary([a,{...b,pending:{date:'2026-12-16',amount:3}}]).pending,null);
+});
+
 test('净值去重，过滤未来和无效值，分红、拆分及基准修订需核对',()=>{
  assert.deepEqual(navSeries([last,first],{...view,latestNav:{...last,value:0}},[{actual:first},{actual:{date:'2026-12-20',value:5}}],last.date),[last,first]);
  const p=makePosition(entry,first);

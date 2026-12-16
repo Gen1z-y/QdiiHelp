@@ -15,9 +15,10 @@ body{background:#edf0f7;color:#222c45}header{border-color:#d8deea}.mark,.dark{ba
 @media(max-width:850px){#addForm{width:100%;flex-basis:100%}}
 
 .s4{color:#b38300}.s5{color:#c34f88}.s6{color:#168eaa}.s7{color:#596579}
-.fundcard.indexcard,#comparePicker label.indexcard,#compareSelected button.indexcard{background:#eef4ff;border-color:#9db7e8;border-top:4px solid #587dc6}
-.fundcard.bondcard,#comparePicker label.bondcard,#compareSelected button.bondcard{background:#eef8f2;border-color:#a6cdb8;border-top:4px solid #519477}
-.fundcard.stockcard,#comparePicker label.stockcard,#compareSelected button.stockcard{background:#fff;border-color:#d8dfed;border-top:4px solid #b4a3ce}
+.indexcard,[data-income-group="美股"],.pfSwitch [data-group="美股"]{--fund-bg:#eef4ff;--fund-edge:#9db7e8;--fund-accent:#587dc6}
+.bondcard,[data-income-group="债基"],.pfSwitch [data-group="债基"]{--fund-bg:#eef8f2;--fund-edge:#a6cdb8;--fund-accent:#519477}
+.stockcard{--fund-bg:#fff;--fund-edge:#d8dfed;--fund-accent:#b4a3ce}
+:is(.fundcard,#comparePicker label,#compareSelected button):is(.indexcard,.bondcard,.stockcard){background:var(--fund-bg);border-color:var(--fund-edge);border-top:4px solid var(--fund-accent)}
 .fundGroup{margin:18px 0;padding:0 18px 4px}
 .fundGroup>.sectionhead{padding:16px 0 0}
 .fundGroup h3{margin:0}
@@ -308,6 +309,67 @@ input[type=search]::-webkit-search-cancel-button{display:none}
 .pfSummary,.pfRow,.pfInputs{display:grid;align-items:center;gap:14px}
 .pfSummary{grid-template-columns:repeat(4,minmax(0,1fr));background:#e8effb;border-radius:13px;padding:20px}
 .pfSummary strong,.pfRow strong{display:block;font-size:clamp(17px,1.9vw,24px);overflow-wrap:anywhere}
+.pfTools,.icTools,.icNav,.pfSwitch{display:flex;align-items:center;gap:8px}
+.pfTools,.icTools{justify-content:space-between;flex-wrap:wrap;margin-bottom:14px}
+.pfSwitch{border-radius:10px;background:#e7edf7;padding:4px;gap:2px}
+#portfolioDialog .pfSwitch button{border:0;background:transparent;padding:6px 14px;color:#51627e;font-size:14px}
+#portfolioDialog .pfSwitch button:hover{background:#f3f7ff}
+#portfolioDialog .pfSwitch button[aria-pressed=true]{background:white;color:#195ec1;box-shadow:0 1px 4px #26477e20}
+.icLayout{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(300px,1fr);gap:14px;align-items:start}
+.icPanel{background:white;border:1px solid #dbe4f4;border-radius:14px;padding:18px;min-width:0}
+.icNav{font-size:16px;font-weight:600}
+#portfolioDialog .icNav button,#portfolioDialog [data-latest]{padding:4px 10px;font-size:13px}
+#portfolioDialog .icNav button{font-size:18px;line-height:1.25}
+#portfolioDialog .icPanel button:disabled{opacity:1;color:#8996ab;cursor:default}
+.icGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));text-align:center;gap:6px}
+.icGrid[data-scale="月"]{grid-template-columns:repeat(4,minmax(0,1fr))}
+.icGrid[data-scale="日"]{grid-template-columns:repeat(7,minmax(0,1fr))}
+.icGrid>span{font-size:12px;color:#62718a;padding:4px 0}
+#portfolioDialog .icGrid button{border:1px solid transparent;white-space:normal;overflow-wrap:anywhere;min-width:0;min-height:82px;display:grid;align-content:center;gap:3px;padding:6px 1px;background:#f1f4fa;border-radius:9px;color:#263451;font-size:14px}
+#portfolioDialog .icGrid[data-scale="日"] button{min-height:62px;font-size:13px}
+#portfolioDialog .icGrid button:disabled{background:#fafbfd;color:#75839a;font-weight:400}
+#portfolioDialog .icGrid button.gain{background:#fff0ef}
+#portfolioDialog .icGrid button.loss{background:#e3f6ef}
+#portfolioDialog .icGrid button:enabled:hover{border-color:#80a5e3}
+#portfolioDialog .icGrid button[aria-pressed=true]{background:#285dac}
+#portfolioDialog .icGrid button[aria-pressed=true].loss{background:#24775f}
+#portfolioDialog .icGrid button[aria-pressed=true].gain{background:#bf4048}
+#portfolioDialog .icGrid button[aria-pressed=true] :is(span,b){color:white}
+.icTotal{background:#f2f6fd;border-radius:10px;padding:14px 16px}
+.icTotal strong{display:block;font-size:25px;overflow-wrap:anywhere}
+.icTotal small{margin-top:6px}
+.icSplit{display:flex;gap:4px 16px;flex-wrap:wrap;font-weight:600;font-size:13px;margin-top:4px}
+.icDetails h3,.icFund{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.icDetails h3{font-size:15px;margin:16px 0 8px}
+.icDetails h3 small{font-weight:400}
+
+.icFund>b{font-size:15px;flex-shrink:0}
+@media(max-width:980px){
+ .icLayout{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:600px){
+ .icPanel{padding:10px}
+ #portfolioDialog .pfSwitch button{padding:5px 9px;font-size:13px}
+ .icGrid{gap:3px}
+ #portfolioDialog .icGrid[data-scale="日"] button{font-size:11px;min-height:54px}
+ #portfolioDialog .icGrid[data-scale="日"] b{font-size:clamp(9px,2.4vw,12px);letter-spacing:-.3px}
+ .icNav{order:3;justify-content:center;width:100%}
+ .icGrid[data-scale="月"]{grid-template-columns:repeat(3,minmax(0,1fr))}
+ #portfolioDialog .icGrid button{font-size:12px}
+}
+.pfBreakdown{margin-top:12px;background:white;border:1px solid #dbe4f4;border-radius:12px}
+.pfSubtotal{display:grid;grid-template-columns:.65fr repeat(4,minmax(0,1fr));align-items:center;gap:14px;padding:12px 20px}
+.pfSubtotal+.pfSubtotal{border-top:1px solid #e5ebf4}
+.pfSubtotal h3{margin:0;font-size:16px}
+.pfSubtotal,.pfRow,.icFund{background:var(--fund-bg,white);box-shadow:inset 4px 0 var(--fund-accent,transparent)}
+.pfList,.pfBreakdown{overflow:hidden}
+.icFund{font-size:13px;overflow-wrap:anywhere;padding:10px 12px;margin-top:6px;border:1px solid var(--fund-edge,#e5ebf4);border-radius:8px}
+.icSplit>[data-income-group]::before,.pfSwitch :is([data-group="美股"],[data-group="债基"])::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--fund-accent);margin-right:5px;vertical-align:1px}
+.pfSubtotal strong{display:block;font-size:17px;overflow-wrap:anywhere}
+@media(max-width:800px){
+ .pfSubtotal{grid-template-columns:repeat(2,minmax(0,1fr));padding:12px;gap:8px 10px}
+ .pfSubtotal>div:first-child{grid-column:1/-1;display:flex;align-items:center;gap:8px}
+}
 .pfList{margin:16px 0;background:#fff;border-radius:12px}
 .pfRow{padding:16px;grid-template-columns:1.7fr repeat(4,minmax(0,1fr)) auto;border-bottom:1px solid #e5ebf4}
 .pfRow strong{font-size:16px}
@@ -373,7 +435,7 @@ input[type=search]::-webkit-search-cancel-button{display:none}
 
 #investmentDialog{width:min(960px,95vw)}
 #investmentBody .pfSummary{margin-bottom:16px}
-#investmentBody .planCard{background:white;border:1px solid #dbe4f4;border-radius:12px;margin-bottom:10px}
+#investmentBody .planCard{background:var(--fund-bg,white);border:1px solid var(--fund-edge,#dbe4f4);box-shadow:inset 4px 0 var(--fund-accent,transparent);border-radius:12px;margin-bottom:10px}
 .planHead{display:grid;grid-template-columns:minmax(0,1fr) minmax(180px,.7fr) auto auto;gap:10px;align-items:center;padding:14px 16px 10px}
 .planHead small{margin-top:4px}
 .planTerms{font-size:14px;color:#364e70}

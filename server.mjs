@@ -1,5 +1,5 @@
-import {incomeRow,incomeSnapshot} from './lib/tray-income.mjs';
-import {money,investmentLedger,updateInvestment,makePosition,positionResult,portfolioSummary,navSeries} from './lib/portfolio.mjs';
+import {incomeGroup,incomeGroups,incomeRow,incomeSnapshot} from './lib/tray-income.mjs';
+import {money,investmentLedger,updateInvestment,makePosition,positionResult,dailyIncome,assignIncomeDates,incomeThrough,portfolioSummary,navSeries} from './lib/portfolio.mjs';
 import {bondReferenceState,sealedBondReference} from './public/bond-reference-display.js';
 import {navObservation,navEstimate,navSnapshot,observationPlan,previousNavDate,reconcileObservation,planForFund} from './lib/nav-observation.mjs';
 import {PERIOD_VERSION,pendingPublications,marketProgress,publishedPeriod} from './lib/nav-period.mjs';
@@ -371,10 +371,11 @@ async function portfolioRows(){
  const history=new Map();
  await mapLimit(watchlist,async code=>{
   const p=portfolioEntries[code];
-  const h=usePostgres?await store.readHistory(code,p?{from:p.date}:{recent:true}):savedHistory(code,historyRoot);
+  const h=usePostgres?await store.readHistory(code,p?{from:p.openingFrom??p.date}:{recent:true}):savedHistory(code,historyRoot);
   history.set(code,h?.rows??[]);
  },4);
  const now=new Date(),today=chinaDate(now);
+ const savedViews=Object.values(store.data.lastView);
  const items=snapshotViews('auto',true).map(({view})=>{
   const {code,name}=view,position=portfolioEntries[code],records=fundRecords(code);
   const series=navSeries(history.get(code)??[],view,Object.values(records),today);
@@ -382,6 +383,7 @@ async function portfolioRows(){
   const item={code,name,held:store.data.fundGroups?.[code]==='held',position,
    nav:latest?{date:latest.date,value:latest.value,cumulativeNav:latest.cumulativeNav}:null};
   if(!position)return item;
+  item.incomeGroup=incomeGroup(view);
   const estimate=navEstimate(view);
   let pending=null;
   if(Number.isFinite(estimate.return)){
@@ -396,12 +398,17 @@ async function portfolioRows(){
   }
   item.investment=investmentLedger(position,code,series,today);
   item.result=positionResult(position,series,view,pending,item.investment);
+  item.days=dailyIncome(item,series,store.data.fundValuationRules?.[code]);
+  assignIncomeDates(item,records,series,savedViews,today);
   return item;
  });
  for(const [code,position] of Object.entries(portfolioEntries)){
   if(!watchlist.includes(code))items.push({code,name:position.name,position,result:{warning:'已移出基金列表，请重新添加或清除记录'}});
  }
- return {today,items,summary:portfolioSummary(items.filter(i=>i.result).map(i=>i.result))};
+ const recorded=items.filter(i=>i.result);
+ const summarize=rows=>portfolioSummary(rows.map(i=>i.result));
+ const breakdown=incomeGroups(recorded).map(({name,group})=>({name,...summarize(group)})).filter(s=>s.count);
+ return {today,items,summary:summarize(recorded),breakdown,incomeDateBasis:'us-first-seen'};
 }
 
 let savingPosition=false;
@@ -428,6 +435,8 @@ async function changePosition(input,remove){
     if(inTransit&&input.inTransit!==inTransit)throw Error('在途金额已更新，请重新读取持仓');
     const confirmed=inTransit&&typeof input.amount==='number'?{...input,amount:money(input.amount-inTransit)}:input;
     const position={...makePosition(confirmed,item.nav),name:item.name};
+    const history=incomeThrough(item,position.date);
+    if(history.length)position.incomeHistory=history;
     // Calibration subsumes all purchases through the new baseline, retaining future terms.
     if(item.position?.plans){
      position.plans=item.position.plans.filter(p=>!p.end||p.end>position.date);
@@ -835,7 +844,7 @@ async function handleRequest(req,res){
     const match=url.pathname.match(/^\/api\/funds\/(\d{6})$/);
     if(match && req.method==='DELETE'){store.remove(match[1]);return send(res,200,{ok:true});}
     if(url.pathname==='/api/health')return send(res,200,{ok:true,app:'qdii-help',storageVersion:usePostgres?4:3,storage:store.backend??'json',build:usePostgres?'postgres-v1':'shared-storage-v3',date:navObservation()});
-    const files={'/':'index.html','/request.js':'request.js','/estimation-rules.mjs':'../lib/estimation-rules.mjs','/global-markets.js':'global-markets.js','/holdings-ui.js':'holdings-ui.js','/app.js':'app.js','/portfolio.js':'portfolio.js','/forecast-chart.js':'forecast-chart.js','/forecast-details.js':'forecast-details.js','/bond-reference-display.js':'bond-reference-display.js','/history.js':'history.js','/inputs.js':'inputs.js','/style.css':'style.css'};
+    const files={'/':'index.html','/request.js':'request.js','/estimation-rules.mjs':'../lib/estimation-rules.mjs','/global-markets.js':'global-markets.js','/holdings-ui.js':'holdings-ui.js','/app.js':'app.js','/portfolio.js':'portfolio.js','/income-calendar.js':'income-calendar.js','/forecast-chart.js':'forecast-chart.js','/forecast-details.js':'forecast-details.js','/bond-reference-display.js':'bond-reference-display.js','/history.js':'history.js','/inputs.js':'inputs.js','/style.css':'style.css'};
     if(req.method!=='GET'||!files[url.pathname])return send(res,404,{error:'页面不存在'});
     const name=files[url.pathname];res.writeHead(200,{'Content-Type':name.endsWith('.html')?'text/html; charset=utf-8':name.endsWith('.css')?'text/css; charset=utf-8':'text/javascript; charset=utf-8','Cache-Control':'no-cache','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'"});
     res.end(fs.readFileSync(path.join(root,'public',name)));

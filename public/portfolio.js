@@ -52,7 +52,7 @@ function investmentsMarkup({items}){
  return summary+investmentForm(available,!plans.length)+
   plans.map(i=>{
    const inv=i.investment;
-   return '<article class="planCard"><div class="planHead"><div class="pfName"><b>'+escapeText(i.name)+'</b><small>'+i.code+'</small></div>'+
+   return '<article class="planCard '+i.cardClass+'"><div class="planHead"><div class="pfName"><b>'+escapeText(i.name)+'</b><small>'+i.code+'</small></div>'+
     '<div class="planTerms">'+(inv.active?frequencyNames[inv.active.frequency]+' <b>'+money(inv.active.amount)+' 元</b><small>下次 '+inv.next+'</small>':'已暂停')+'</div>'+
     '<button type="button" data-action="view" data-plan="'+i.code+'">'+(inv.active?'修改计划':'重新设置')+'</button>'+
     (inv.active?'<button type="button" data-action="neutral" data-pause="'+i.code+'">暂停</button>':'')+'</div>'+
@@ -61,30 +61,63 @@ function investmentsMarkup({items}){
   '<p class="pfHelp">每期新增份额按当期投入金额除以该期正式净值推算，未扣除申购费。明细按四位小数展示，汇总用未舍入份额计算。仅在本机记账，不执行交易。</p>';
 }
 
-function positionRow({code,name,nav,position,result:r},total){
+function recentNote(s,items){
+ if(s.changeFrom){
+  const dates=items.filter(i=>i.result?.cost>0).map(i=>i.days?.find(day=>day.navDate===s.date)?.date);
+  const published=dates[0]&&dates.every(d=>d===dates[0])?dates[0].slice(5)+' 公布 · ':'';
+  return published+s.changeFrom.slice(5)+' → '+s.date.slice(5);
+ }
+ if(!s.count)return '—';
+ return s.date?'等待公布或区间不同':'净值日期不同';
+}
+
+function incomeBreakdown(groups,items){
+ if(!groups?.length)return '';
+ return '<section class="pfBreakdown" aria-label="分类收益">'+groups.map(s=>
+  '<article class="pfSubtotal" data-income-group="'+escapeText(s.name)+'"><div><h3>'+escapeText(s.name)+'</h3><small>已计入 '+s.count+' 只</small></div>'+
+  metric('持有金额（元）',money(s.amount),'成本 '+money(s.cost))+
+  metric('持有收益（元）',signed(s.profit),signed(s.rate,true))+
+  metric('最近收益（元）',signed(s.change),recentNote(s,items.filter(i=>i.incomeGroup===s.name)))+
+  metric('待公布参考（元）',signed(s.pending?.amount),s.pending?s.pending.date.slice(5)+' 参考':'暂无同区间合计')+
+  '</article>'
+ ).join('')+'</section>';
+}
+
+function positionRow({code,name,nav,position,result:r,incomeGroup,cardClass,days},total){
  code=escapeText(code);
- const title='<div class="pfName"><b>'+escapeText(name)+'</b><small>'+code+' · '+(nav?nav.date+' 净值 '+nav.value.toFixed(4):'暂无净值')+'</small></div>';
+ const group=incomeGroup?escapeText(incomeGroup)+' · ':'';
+ const title='<div class="pfName"><b>'+escapeText(name)+'</b><small>'+group+code+' · '+(nav?nav.date+' 净值 '+nav.value.toFixed(4):'暂无净值')+'</small></div>';
  const actions='<div class="pfActions">'+(nav?'<button type="button" data-edit="'+code+'" data-action="view">校准</button>':'')+
   '<button type="button" data-clear="'+code+'">清除</button></div>';
- if(r.warning)return '<article class="pfRow">'+title+'<div class="pfWarning">'+escapeText(r.warning)+'，不计入汇总。上次录入 '+money(position.amount)+' 元，收益 '+money(position.profit)+' 元。</div>'+actions+'</article>';
+ if(r.warning)return '<article class="pfRow '+cardClass+'">'+title+'<div class="pfWarning">'+escapeText(r.warning)+'，不计入汇总。上次录入 '+money(position.amount)+' 元，收益 '+money(position.profit)+' 元。</div>'+actions+'</article>';
  const p=r.pending;
- return '<article class="pfRow">'+title+
+ return '<article class="pfRow '+cardClass+'">'+title+
   metric('持有金额',money(r.amount),r.inTransit?'含在途 '+money(r.inTransit)+' 元':total?'占比 '+(r.amount/total*100).toFixed(1)+'%':'—')+
   metric('持有收益',signed(r.profit),r.reportedRate!=null?'账户 '+signed(r.reportedRate,true):signed(r.rate,true))+
-  metric('最近收益',signed(r.change),r.changeFrom?r.changeFrom.slice(5)+' → '+r.date.slice(5):'等待下次公布')+
+  metric('最近收益',signed(r.change),r.changeFrom?recentNote(r,[{days,result:r}]):'等待下次公布')+
   metric('待公布参考',signed(p?.amount),p?p.date.slice(5)+' '+escapeText(p.label):'—')+actions+'</article>';
 }
 
-function markup({items,summary:s}){
- const recorded=items.filter(i=>i.position),available=items.filter(i=>i.nav).sort((a,b)=>Number(!!a.position)-Number(!!b.position)||Number(b.held)-Number(a.held));
+function overviewMarkup(recorded,s,breakdown){
  const total=s.count>0;
  const overview='<section class="pfSummary">'+
   metric('持有总额（元）',total?money(s.amount):'—',total?'成本 '+money(s.cost):recorded.length?'暂无计入金额':'尚未录入')+
   metric('持有收益（元）',signed(total?s.profit:null),total?'已计入 '+s.count+' 只':'')+
   metric('持有收益率',signed(s.rate,true),'按总成本计算')+
-  metric('最近收益（元）',signed(s.change),s.changeFrom?s.changeFrom.slice(5)+' → '+s.date.slice(5):!total?'—':s.date?'等待下次公布':'净值日期不同')+'</section>';
- return overview+(s.excluded?'<p class="pfWarning">'+s.excluded+' 只需核对，未计入汇总</p>':'')+
-  '<section class="pfList">'+recorded.map(item=>positionRow(item,s.amount)).join('')+'</section>'+
+  metric('最近收益（元）',signed(s.change),recentNote(s,recorded))+'</section>';
+ return overview+incomeBreakdown(breakdown,recorded)+(s.excluded?'<p class="pfWarning">'+s.excluded+' 只需核对，未计入汇总</p>':'')+
+  '<section class="pfList">'+recorded.map(item=>positionRow(item,s.amount)).join('')+'</section>';
+}
+
+function markup({items,breakdown}){
+ const available=items.filter(i=>i.nav).sort((a,b)=>Number(!!a.position)-Number(!!b.position)||Number(b.held)-Number(a.held));
+ const choices=(key,labels)=>labels.map((label,i)=>'<button type="button" data-'+key+'="'+label+'" aria-pressed="'+(i===0)+'">'+label+'</button>').join('');
+ const groups=['全部','美股','债基'];
+ if(items.some(i=>i.incomeGroup==='其他'))groups.push('其他');
+ const controls=breakdown?'<div class="pfTools"><div class="pfSwitch" role="group" aria-label="持仓视图">'+choices('view',['持仓总览','收益日历'])+
+  '</div><div class="pfSwitch" role="group" aria-label="收益分类">'+choices('group',groups)+'</div></div>':
+  '<p class="pfHelp">通过托盘重启后台并刷新后可查看分类收益和收益日历。</p>';
+ return controls+'<div id="pfContent"></div><div id="pfEditor">'+
   '<form id="pfForm" autocomplete="off"><h3 id="pfTitle">录入持仓</h3>'+
   '<div class="pfInputs"><label>基金<select name="code" required><option value="">请选择基金</option>'+
   available.map(i=>'<option value="'+i.code+'">'+i.code+' · '+escapeText(i.name)+(i.position?'（已录入）':'')+'</option>').join('')+
@@ -93,10 +126,13 @@ function markup({items,summary:s}){
   '<button type="submit" data-action="create" disabled>保存持仓</button></div>'+
   '<p id="pfBasis"></p><p id="pfPreview" aria-live="polite"></p></form>'+
   '<p class="pfHelp">按正式净值推算份额，金额可能有舍入差异。计划外加减仓、分红或折算后，请按账户最新金额和收益重新校准。最近收益从录入后的下一次净值公布开始计算，汇总仅比较相同区间。待公布参考不计入正式收益，债券曲线覆盖不足时只计算已覆盖券种的价格贡献。</p>'+
-  '<p class="pfHelp">金额保存在本机，随项目备份。点主页“刷新数据”更新净值，再打开这里查看。</p>';
+  '<p class="pfHelp">金额保存在本机，随项目备份。点主页“刷新数据”更新净值，再打开这里查看。</p></div>';
 }
 
-export const openPortfolio=api=>openLedger(api,'portfolio',markup,bindHoldings);
+export function openPortfolio(api){
+ const state={view:'持仓总览',group:'全部',unit:'日'};
+ return openLedger(api,'portfolio',markup,(body,data,write,calendar)=>bindHoldings(body,data,write,state,calendar));
+}
 export const openInvestments=api=>openLedger(api,'investment',investmentsMarkup,bindInvestments);
 
 async function openLedger(api,prefix,render,bind){
@@ -121,9 +157,11 @@ async function openLedger(api,prefix,render,bind){
   lock(true);message(prefix==='investment'?'正在读取定投计划…':'正在读取本机持仓…');
   try{
    const data=await api(url);
+   // An already-running backend may not serve the calendar module until restart.
+   const calendar=prefix==='portfolio'&&data.breakdown?await import('./income-calendar.js?v=20261216-income-dates'):null;
    if(id!==epoch||!dialog.open)return;
    body.innerHTML=render(data);
-   bind(body,data,write);
+   bind(body,data,write,calendar);
    async function write(method,item,fields={}){
     if(busy)return;
     lock(true);message('正在保存…');
@@ -142,7 +180,24 @@ async function openLedger(api,prefix,render,bind){
  await read();
 }
 
-function bindHoldings(body,data,write){
+function bindHoldings(body,data,write,state,calendarModule){
+ if(!state.pinned)state.anchor=state.date=null;
+ if(!calendarModule){state.view='持仓总览';state.group='全部';}
+ const content=body.querySelector('#pfContent'),editor=body.querySelector('#pfEditor');
+ if(!body.querySelector('[data-group="其他"]')&&state.group==='其他')state.group='全部';
+ function renderView(){
+  const calendar=state.view==='收益日历',all=state.group==='全部';
+  const rows=data.items.filter(i=>i.position&&(all||i.incomeGroup===state.group));
+  const summary=all?data.summary:data.breakdown.find(s=>s.name===state.group)??{count:0,excluded:rows.filter(i=>i.result.warning).length};
+  body.querySelectorAll('.pfTools button').forEach(button=>{
+   button.setAttribute('aria-pressed',String(button.dataset.view===state.view||button.dataset.group===state.group));
+  });
+  editor.hidden=calendar;
+  if(!all&&!rows.length)content.innerHTML='<p class="empty">暂无'+escapeText(state.group)+'持仓。</p>';
+  else content.innerHTML=calendar?calendarModule.incomeCalendar(rows,data.today,state,{signed,escapeText,incomeDateBasis:data.incomeDateBasis}):
+   overviewMarkup(rows,summary,all?data.breakdown:null);
+ }
+ renderView();
  const form=body.querySelector('#pfForm'),{code,amount,profit}=form.elements,save=form.querySelector('button[type=submit]');
  const basis=body.querySelector('#pfBasis'),preview=body.querySelector('#pfPreview');
  const current=()=>data.items.find(i=>i.code===code.value);
@@ -156,7 +211,7 @@ function bindHoldings(body,data,write){
   save.textContent=item?.position?'保存校准':'保存持仓';
   save.disabled=!item?.nav;
   amount.value=r?.amount?.toFixed(2)??'';profit.value=r?.profit?.toFixed(2)??'';
-  basis.textContent=item?'请核对账户金额对应 '+item.nav.date+' 的正式净值 '+item.nav.value.toFixed(4)+'。'+(item.position?'保存将替换 '+item.position.date+' 的录入基准。':''):
+  basis.textContent=item?'请核对账户金额对应 '+item.nav.date+' 的正式净值 '+item.nav.value.toFixed(4)+'。'+(item.position?'保存将替换 '+item.position.date+' 的录入基准，保留可核对的历史日收益。':''):
    '选择基金后填写账户中显示的持有金额和收益。未找到基金时，请先在主页添加并刷新净值。';
   if(item?.investment?.inTransit)basis.textContent+=' 请填写含在途 '+money(item.investment.inTransit)+' 元的总额，计算份额时自动扣除在途资金。';
   calculate();
@@ -169,11 +224,24 @@ function bindHoldings(body,data,write){
   void write('PUT',item,{amount:amount.valueAsNumber,profit:profit.valueAsNumber,inTransit:item.investment?.inTransit??0,date:item.nav.date,value:item.nav.value});
  };
  body.onclick=e=>{
-  const {edit,clear}=e.target.dataset;
+  const button=e.target.closest('button');
+  if(!button)return;
+  const {edit,clear,view,group}=button.dataset;
+  if(view||group||calendarModule?.changeCalendar(state,button)){
+   if(view)state.view=view;
+   if(group){state.group=group;if(!state.pinned)state.anchor=state.date=null;}
+   renderView();
+   if(!button.isConnected){
+    const key=Object.keys(button.dataset)[0];
+    const target=[...content.querySelectorAll('button')].find(b=>b.dataset[key]===button.dataset[key]&&!b.disabled);
+    target?.focus({preventScroll:true});
+   }
+   return;
+  }
   if(edit){code.value=edit;select();amount.focus();amount.select();}
   if(clear){
    const item=data.items.find(i=>i.code===clear);
-   if(confirm('清除 '+item.name+' 的持仓、收益和定投计划及明细？不会删除基金或执行赎回。'))void write('DELETE',item);
+   if(confirm('清除 '+item.name+' 的持仓、历史日收益和定投计划及明细？不会删除基金或执行赎回。'))void write('DELETE',item);
   }
  };
 }
