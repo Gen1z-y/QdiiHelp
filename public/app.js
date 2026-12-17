@@ -1,5 +1,5 @@
 import {bondReferenceState} from './bond-reference-display.js?v=20261216-bond-display';
-import {requestJson,readLines,mountOperations,refreshSummary,refreshFailureNotice} from './request.js?v=20261124-refresh-result';
+import {requestJson,readLines,mountOperations,refreshSummary,refreshFailureNotice,confirmFundAction} from './request.js?v=20261217-confirm';
 import {reliability,reliabilityPanel,bondErrorPanel} from './forecast-details.js?v=20261214-bond-fit';
 import {pageRows,pagination,holdingsRows,holdingsResultRow,holdingsReadState,holdingsComparison,holdingsAnnouncementLinks,holdingsDateSummary,holdingsUpdatedFunds} from './holdings-ui.js?v=20261113-holdings-list';
 import {forecastChart,detailHistoryChart} from './forecast-chart.js?v=20261022-period';
@@ -564,7 +564,25 @@ $('#syncHoldings').onclick=async()=>{
 };
 api('/api/holdings/sync').then(report=>{if(!holdingsReport)showHoldingsSync(report);}).catch(()=>{});
 $('#refresh').onclick=refresh;
-$('#addForm').onsubmit=async e=>{e.preventDefault();const btn=e.currentTarget.querySelector('button[type=submit]'),group=$('#addGroup').value;btn.disabled=true;notice('');try{await api('/api/funds',{method:'POST',body:JSON.stringify({code:$('#code').value.trim(),group})});activeFundGroup=group;$('#code').value='';$('#addGroup').value='';$('#fundNamePreview').textContent='';await refresh();document.dispatchEvent(new CustomEvent('fund-selection',{detail:[...comparing]}));}catch(e){notice(e.message);}finally{btn.disabled=false;}};
+$('#addForm').onsubmit=async e=>{
+ e.preventDefault();
+ const btn=e.currentTarget.querySelector('button[type=submit]'),group=$('#addGroup').value,code=$('#code').value.trim();
+ if(btn.disabled)return;
+ const existing=items.find(f=>f.code===code);
+ if(existing&&(existing.group??'watch')!==group){
+  const toHeld=group==='held';
+  if(!await confirmFundAction({...existing,cardClass:fundTypeClass(existing)},{
+   title:'更改基金分组？',accept:'确认移动',
+   message:(toHeld?'从自选移至持有。':'从持有移至自选。')+'已登记的持仓和定投计划保持不变。'
+  }))return;
+ }
+ btn.disabled=true;notice('');
+ try{
+  await api('/api/funds',{method:'POST',body:JSON.stringify({code,group})});
+  activeFundGroup=group;$('#code').value='';$('#addGroup').value='';$('#fundNamePreview').textContent='';
+  await refresh();document.dispatchEvent(new CustomEvent('fund-selection',{detail:[...comparing]}));
+ }catch(e){notice(e.message);}finally{btn.disabled=false;}
+};
 function switchFundGroup(group){
  if(!['held','watch','bond'].includes(group))return;
  activeFundGroup=group;
@@ -603,7 +621,20 @@ $('#funds').onclick=async e=>{
   const compare=e.target.closest('[data-compare]');
   if(compare){if(compare.checked){if(comparing.size>=8){compare.checked=false;notice('最多同时对比8只基金');return;}comparing.add(compare.dataset.compare);}else comparing.delete(compare.dataset.compare);renderComparison();document.dispatchEvent(new CustomEvent("fund-selection",{detail:[...comparing]}));return;}
   const del=e.target.closest('[data-remove]'),sel=e.target.closest('[data-select]');
-  if(del){del.disabled=true;try{await api('/api/funds/'+del.dataset.remove,{method:'DELETE'});comparing.delete(del.dataset.remove);if(selected===del.dataset.remove)selected=null;await refresh();document.dispatchEvent(new CustomEvent('fund-selection',{detail:[...comparing]}));}catch(e){notice(e.message);del.disabled=false;}}
+  if(del){
+   const code=del.dataset.remove,fund=items.find(f=>f.code===code);
+   if(!fund||del.disabled)return;
+   if(!await confirmFundAction({...fund,cardClass:fundTypeClass(fund)},{
+    title:'移除基金？',accept:'确认移除',danger:true,
+    message:'将从我的基金及相关分组中移除。已登记的持仓会保留，重新添加前不计入持仓汇总。不会执行赎回。'
+   }))return;
+   del.disabled=true;
+   try{
+    await api('/api/funds/'+code,{method:'DELETE'});
+    comparing.delete(code);if(selected===code)selected=null;
+    await refresh();document.dispatchEvent(new CustomEvent('fund-selection',{detail:[...comparing]}));
+   }catch(e){notice(e.message);del.disabled=false;}
+  }
   else if(sel){selected=sel.dataset.select;contributionPage=1;quoteFilter='all';detailDays=90;detailChartMode='periodic';loadDetailHistory(selected);detailTab='overview';markSeen(items.find(x=>x.code===selected),sel.closest('.fundcard').dataset.cardGroup);render();$('#detailDialog').showModal();}
 };
 
@@ -627,13 +658,13 @@ async function ledgerApi(url,options){
 }
 $('#openInvestments').onclick=async()=>{
  try{
-  const {openInvestments}=await import('./portfolio.js?v=20261216-income-dates');
+  const {openInvestments}=await import('./portfolio.js?v=20261217-confirm');
   await openInvestments(ledgerApi);
  }catch(e){notice('定投管理未能加载。'+e.message);}
 };
 $('#openPortfolio').onclick=async()=>{
  try{
-  const {openPortfolio}=await import('./portfolio.js?v=20261216-income-dates');
+  const {openPortfolio}=await import('./portfolio.js?v=20261217-confirm');
   await openPortfolio(ledgerApi);
  }catch(e){notice('持仓收益未能加载，请通过托盘重启后台并刷新页面。'+e.message);}
 };

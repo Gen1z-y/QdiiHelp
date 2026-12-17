@@ -90,3 +90,60 @@ test('同一公布日多笔美股收益跨年合计，保留净值日，缺少�
  }
  assert.equal(periodIncome([item],{from:'2026-12-01',to:'2026-12-31'}).amount,null);
 });
+
+test('成员明细不全才使用组合补录，单只补录保留净值日，跨期统计不重复',async()=>{
+ const {statementItems,incomeCalendar}=await import('../public/income-calendar.js');
+ const first='2026-10-09',end='2026-10-10',next='2026-10-12';
+ const fund=(code,days,calendarStatement)=>({code,name:code,incomeGroup:'美股',cardClass:'indexcard',position:{calendarStatement},result:{},days});
+ const source=[
+  fund('111111',[{date:first,amount:3},{date:next,amount:4}],{codes:['111111','222222'],name:'组合合计',amounts:{[first]:-1.23,[end]:0}}),
+  fund('222222',[{date:first,amount:1}]),
+  fund('333333',[{date:first,amount:2,navDate:'2026-10-08'}],{codes:['333333'],amounts:{[first]:2.01}}),
+  fund('444444',[{date:first,amount:1}])
+ ];
+ source[1].undatedDays=[{date:'2026-10-08',amount:5}];
+ const copy=structuredClone(source),rows=statementItems(source);
+ const by=(from,to=from)=>periodIncome(rows,{from,to});
+ assert.equal(by(first).amount,7.01);
+ assert.equal(by(end).amount,0);
+ assert.equal(by(next).amount,4);
+ assert.equal(by(first,next).amount,11.01);
+ assert.equal(by(first).rows.find(r=>r.item.code==='333333').navDates[0],'2026-10-08');
+ assert.equal(periodIncome(statementItems(source.slice(0,1)),{from:first,to:first}).amount,3);
+ const html=incomeCalendar(source,next,{unit:'日',date:first,anchor:first},{escapeText:String,signed:String,incomeDateBasis:'us-first-seen'});
+ assert.doesNotMatch(html,/组合合计/);assert.match(html,/4 \/ 4 只基金/);
+ assert.doesNotMatch(html,/美股公布日未知|未计入日历|净值日 2026-10-08/);
+ assert.deepEqual(source,copy);
+});
+
+test('同日分组判断明细完整性，零收益和同日多笔有效，补齐后自动逐只展示',async()=>{
+ const {statementItems,incomeCalendar}=await import('../public/income-calendar.js');
+ const earlier='2026-12-15',date='2026-12-16',next='2026-12-17';
+ const fund=(code,incomeGroup,days,calendarStatement)=>({code,name:'基金'+code,incomeGroup,days,
+  cardClass:incomeGroup==='美股'?'indexcard':'bondcard',position:{calendarStatement},result:{}});
+ const source=[
+  fund('111111','美股',[{date:earlier,amount:5},{date,navDate:earlier,amount:-1},{date:next,amount:2}],
+   {codes:['111111','222222'],name:'摩根合计',amounts:{[earlier]:10,[date]:-1.01}}),
+  fund('222222','美股',[{date,navDate:earlier,amount:0}]),
+  fund('333333','债基',[{date,amount:3}],{codes:['333333','444444'],name:'债基合计',amounts:{[date]:7}}),
+  fund('444444','债基',[])
+ ];
+ const render=()=>incomeCalendar(source,next,{unit:'日',date,anchor:date},{escapeText:String,signed:String,incomeDateBasis:'us-first-seen'});
+ const html=render();
+ assert.match(html,/基金111111/);assert.match(html,/基金222222/);assert.match(html,/净值日 12-15/);
+ assert.doesNotMatch(html,/摩根合计|基金333333/);assert.match(html,/债基合计.*补录/);
+ const items=statementItems(source);
+ assert.equal(periodIncome(items,{from:date,to:date}).amount,6);
+ for(const unit of ['周','月','年']){
+  const period=calendarPeriods(unit,date,earlier,next).find(p=>p.from<=date&&p.to>=date);
+  const total=periodIncome(items,period);
+  assert.equal(total.amount,18);
+  assert.deepEqual(total.rows.map(r=>[r.item.name,r.amount]),[['摩根合计',10],['债基合计',7],['基金111111',1],['基金222222',0]]);
+ }
+ source[3].days.push({date,amount:4});
+ source[0].days.push({date,navDate:'2026-12-14',amount:-0.25});
+ const complete=render();
+ assert.doesNotMatch(complete,/债基合计|摩根合计/);
+ assert.match(complete,/基金333333/);assert.match(complete,/基金444444/);
+ assert.equal(periodIncome(statementItems(source),{from:date,to:date}).amount,5.75);
+});

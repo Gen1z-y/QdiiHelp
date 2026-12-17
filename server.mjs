@@ -435,6 +435,7 @@ async function changePosition(input,remove){
     if(inTransit&&input.inTransit!==inTransit)throw Error('在途金额已更新，请重新读取持仓');
     const confirmed=inTransit&&typeof input.amount==='number'?{...input,amount:money(input.amount-inTransit)}:input;
     const position={...makePosition(confirmed,item.nav),name:item.name};
+    if(item.position?.calendarStatement)position.calendarStatement=item.position.calendarStatement;
     const history=incomeThrough(item,position.date);
     if(history.length)position.incomeHistory=history;
     // Calibration subsumes all purchases through the new baseline, retaining future terms.

@@ -1,3 +1,5 @@
+import {confirmFundAction} from './request.js?v=20261217-confirm';
+
 const escapeText=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const format=new Intl.NumberFormat('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2});
 const money=n=>Number.isFinite(n)?format.format(n):'—';
@@ -88,7 +90,7 @@ function positionRow({code,name,nav,position,result:r,incomeGroup,cardClass,days
  const group=incomeGroup?escapeText(incomeGroup)+' · ':'';
  const title='<div class="pfName"><b>'+escapeText(name)+'</b><small>'+group+code+' · '+(nav?nav.date+' 净值 '+nav.value.toFixed(4):'暂无净值')+'</small></div>';
  const actions='<div class="pfActions">'+(nav?'<button type="button" data-edit="'+code+'" data-action="view">校准</button>':'')+
-  '<button type="button" data-clear="'+code+'">清除</button></div>';
+  '<button type="button" data-action="delete" data-clear="'+code+'">清除</button></div>';
  if(r.warning)return '<article class="pfRow '+cardClass+'">'+title+'<div class="pfWarning">'+escapeText(r.warning)+'，不计入汇总。上次录入 '+money(position.amount)+' 元，收益 '+money(position.profit)+' 元。</div>'+actions+'</article>';
  const p=r.pending;
  return '<article class="pfRow '+cardClass+'">'+title+
@@ -217,13 +219,18 @@ function bindHoldings(body,data,write,state,calendarModule){
   calculate();
  }
  code.onchange=select;amount.oninput=profit.oninput=calculate;select();
- form.onsubmit=e=>{
+ form.onsubmit=async e=>{
   e.preventDefault();
   const item=current();if(!item?.nav)return;
-  if(item.position&&!confirm('用本次录入替换 '+item.name+' 的旧基准？'+(item.position.plans?'校准日及之前的定投将合并到新金额，明细清空，后续计划保留。':'')))return;
-  void write('PUT',item,{amount:amount.valueAsNumber,profit:profit.valueAsNumber,inTransit:item.investment?.inTransit??0,date:item.nav.date,value:item.nav.value});
+  const fields={amount:amount.valueAsNumber,profit:profit.valueAsNumber,inTransit:item.investment?.inTransit??0,date:item.nav.date,value:item.nav.value};
+  if(item.position&&!await confirmFundAction(item,{
+   title:'校准持仓？',accept:'确认校准',
+   message:'将以 '+fields.date+' 的持有金额 '+money(fields.amount)+' 元、持有收益 '+money(fields.profit)+' 元替换原基准。'+
+    (item.position.plans?.length?'校准日及之前的定投将合并到新金额，明细清空，后续计划保留。':'')
+  }))return;
+  void write('PUT',item,fields);
  };
- body.onclick=e=>{
+ body.onclick=async e=>{
   const button=e.target.closest('button');
   if(!button)return;
   const {edit,clear,view,group}=button.dataset;
@@ -241,7 +248,13 @@ function bindHoldings(body,data,write,state,calendarModule){
   if(edit){code.value=edit;select();amount.focus();amount.select();}
   if(clear){
    const item=data.items.find(i=>i.code===clear);
-   if(confirm('清除 '+item.name+' 的持仓、历史日收益和定投计划及明细？不会删除基金或执行赎回。'))void write('DELETE',item);
+   if(!item?.position)return;
+   const grouped=data.items.some(i=>i.position?.calendarStatement?.codes?.includes(clear)&&i.position.calendarStatement.codes.length>1);
+   if(await confirmFundAction(item,{
+    title:'清除持仓记录？',accept:'确认清除',danger:true,
+    message:'将删除这只基金的持仓、历史日收益、定投计划和明细。'+
+     (grouped?'相关组合的补录合计也将不再显示。':'')+'不会删除基金或执行赎回。'
+   }))void write('DELETE',item);
   }
  };
 }
@@ -265,27 +278,38 @@ function bindInvestments(body,data,write){
    item.position?'最早可从 '+earliest+' 开始。选择过去的日期会自动补记。':'将从零持仓开始。已有本金时请先录入持仓，避免漏计。';
  }
  fields.code.onchange=selectPlan;selectPlan();
- planForm.onsubmit=e=>{
+ planForm.onsubmit=async e=>{
   e.preventDefault();
   const item=planItem();if(!item||planSave.disabled)return;
   const start=fields.start.value,frequency=fields.frequency.value,amount=fields.amount.valueAsNumber;
-  if(start<data.today&&!confirm('将从 '+start+' 起按计划补记定投，确定继续？'))return;
+  const updating=!!item.investment?.active,backfill=start<data.today;
+  if((updating||backfill)&&!await confirmFundAction(item,{
+   title:updating?'更新定投计划？':'补记定投？',accept:updating?'确认更新':'确认补记',
+   message:'从 '+start+' 起'+frequencyNames[frequency]+'定投 '+money(amount)+' 元。'+
+    (updating?'将替换原计划的后续安排，保留已到期的记录。':'')+(backfill?'过去的期次会自动补记。':'')
+  }))return;
   void write('PUT',item,{action:'plan',start,frequency,amount});
  };
- const pausePlan=item=>{
-  if(item&&confirm('暂停 '+item.name+' 后续定投？已到定投日的记录（含待净值）保留。'))void write('PUT',item,{action:'pause'});
+ const pausePlan=async item=>{
+  if(item&&await confirmFundAction(item,{
+   title:'暂停定投？',accept:'确认暂停',message:'将暂停后续定投。已到定投日的记录会保留，包括仍在等待净值的期次。'
+  }))void write('PUT',item,{action:'pause'});
  };
  pause.onclick=()=>pausePlan(planItem());
- body.onclick=e=>{
+ body.onclick=async e=>{
   const {plan,installment,date,op,pause:code}=e.target.dataset;
-  if(code)pausePlan(data.items.find(i=>i.code===code));
+  if(code)return pausePlan(data.items.find(i=>i.code===code));
   if(plan){
    panel.open=true;fields.code.value=plan;selectPlan();fields.amount.focus();fields.amount.select();
    panel.scrollIntoView({block:'nearest'});
   }
   if(installment){
    const item=data.items.find(i=>i.code===installment);
-   if(confirm((op==='skip'?'跳过':'恢复')+' '+item.name+' 在 '+date+' 的定投记录？'))void write('PUT',item,{action:op,date});
+   const skip=op==='skip';
+   if(item&&await confirmFundAction(item,{
+    title:skip?'跳过本期定投？':'恢复本期定投？',accept:skip?'确认跳过':'确认恢复',
+    message:date+' 的定投将'+(skip?'不再':'重新')+'计入持仓及收益计算，其他期次不变。'
+   }))void write('PUT',item,{action:op,date});
   }
  };
 }

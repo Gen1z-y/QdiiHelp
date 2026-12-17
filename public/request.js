@@ -1,3 +1,28 @@
+// The dialog sits above the open ledger. Only the explicit accept button commits.
+export async function confirmFundAction(item,{title,message,accept,danger=false}){
+ const dialog=document.querySelector('#fundConfirm');
+ if(!dialog||dialog.open||dialog.onclose)return false;
+ dialog.querySelector('h2').textContent=title;
+ const target=dialog.querySelector('#fundConfirmTarget');
+ target.className=item.cardClass??'';
+ dialog.querySelector('b').textContent=item.name||'基金';
+ dialog.querySelector('small').textContent=item.code;
+ dialog.querySelector('p').textContent=message;
+ const button=dialog.querySelector('[value="accept"]');
+ button.textContent=accept;
+ button.dataset.action=danger?'delete':'update';
+ // Esc leaves the previous returnValue intact unless it is reset before opening.
+ dialog.returnValue='';
+ dialog.showModal();
+ return new Promise(resolve=>{
+  dialog.onclose=()=>{
+   dialog.onclose=null;
+   dialog.querySelector('b').textContent=dialog.querySelector('small').textContent=dialog.querySelector('p').textContent='';
+   resolve(dialog.returnValue==='accept');
+  };
+ });
+}
+
 // Deadlines cover both response headers and response-body consumption.
 function deadline(timeoutMs){
  const controller=new AbortController();let timer;

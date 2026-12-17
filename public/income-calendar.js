@@ -43,7 +43,52 @@ export function periodIncome(items,period){
  return {amount:rows.length?cents/100:null,rows:rows.sort((a,b)=>b.amount-a.amount)};
 }
 
-export function incomeCalendar(items,today,state,{signed,escapeText,incomeDateBasis}){
+// Use a group total only when a member lacks income on that calendar date.
+// Single-fund statement entries are already itemized.
+export function statementItems(items){
+ const funds=new Map(items.map(item=>[item.code,item]));
+ const groups=[],used=new Set();
+ for(const owner of items){
+  const statement=owner.position?.calendarStatement;
+  if(!statement)continue;
+  const {codes,name,amounts}=statement;
+  if(!Array.isArray(codes)||codes[0]!==owner.code||!amounts||new Set(codes).size!==codes.length)continue;
+  const members=codes.map(code=>funds.get(code));
+  if(members.some(m=>!m||used.has(m.code)||m.incomeGroup!==owner.incomeGroup))continue;
+  const dates=Object.keys(amounts).sort();
+  if(!dates.length||dates.some(date=>!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(amounts[date])))continue;
+  const replace=new Set();
+  if(codes.length===1){
+   for(const date of dates)replace.add(date);
+  }else{
+   for(const member of members){
+    const recorded=new Set((member.days??[]).filter(d=>Number.isFinite(d.amount)).map(d=>d.date));
+    for(const date of dates)if(!recorded.has(date))replace.add(date);
+   }
+  }
+  const days=dates.filter(date=>replace.has(date)).map(date=>({date,amount:amounts[date]}));
+  for(const member of members){
+   used.add(member.code);
+   if(!days.length)continue;
+   const original=member.days??[];
+   const keep=original.filter(d=>!replace.has(d.date));
+   if(codes.length===1){
+    for(const day of days){
+     const match=original.filter(d=>d.date===day.date);
+     if(match.length===1&&match[0].navDate)day.navDate=match[0].navDate;
+    }
+    keep.push(...days);
+    keep.sort((a,b)=>a.date.localeCompare(b.date));
+   }
+   funds.set(member.code,{...member,days:keep});
+  }
+  if(codes.length>1&&days.length)groups.push({name,memberCodes:codes,incomeGroup:owner.incomeGroup,cardClass:owner.cardClass,days});
+ }
+ return used.size?[...funds.values(),...groups]:items;
+}
+
+export function incomeCalendar(source,today,state,{signed,escapeText,incomeDateBasis}){
+ const items=statementItems(source);
  const first=items.map(i=>i.days?.[0]?.date).filter(Boolean).sort()[0];
  const last=items.map(i=>i.days?.at(-1)?.date).filter(Boolean).sort().at(-1);
  const {unit}=state;
@@ -76,6 +121,7 @@ export function incomeCalendar(items,today,state,{signed,escapeText,incomeDateBa
  if(selected){
   const {from,to,rows,amount}=selected;
   const title=unit==='日'?from:unit==='周'?from+' 至 '+to:unit==='月'?year+'年'+selected.label:selected.label;
+  const countFunds=new Set(rows.flatMap(r=>r.item.memberCodes??[r.item.code])).size;
   const sums=new Map();
   for(const row of rows){
    const name=row.item.incomeGroup;
@@ -84,16 +130,15 @@ export function incomeCalendar(items,today,state,{signed,escapeText,incomeDateBa
   const split=sums.size>1?'<div class="icSplit">'+['美股','债基','其他'].filter(name=>sums.has(name))
    .map(name=>'<span data-income-group="'+name+'">'+name+' '+signed(sums.get(name)/100)+'</span>').join('')+'</div>':'';
   detail='<div class="icTotal"><b>'+title+'</b><small>已公布收益（元）</small><strong>'+signed(amount)+'</strong>'+split+'</div>'+
-   '<h3>收益明细 <small>'+rows.length+' / '+items.length+' 只基金有记录</small></h3>'+
+   '<h3>收益明细 <small>'+countFunds+' / '+source.length+' 只基金有记录</small></h3>'+
+   '<div class="icFundList" tabindex="0" aria-label="收益明细" role="region">'+
    (rows.length?'':'<p>所选分类在此时段没有收益记录。</p>')+
    rows.map(({item,amount,count,last,navDates})=>'<div class="icFund '+item.cardClass+'"><div>'+escapeText(item.name)+'<small>'+
-    escapeText(item.incomeGroup)+' · '+escapeText(item.code)+
+    escapeText(item.incomeGroup)+' · '+(item.memberCodes?'补录 · '+item.memberCodes.length+' 只基金':escapeText(item.code))+
     (unit==='日'?(navDates.length?' · 净值日 '+escapeText(navDates.map(d=>d.slice(5)).join('、')):''):' · '+count+' 天，至 '+last.slice(5))+
-    '</small></div><b>'+signed(amount)+'</b></div>').join('');
+    '</small></div><b>'+signed(amount)+'</b></div>').join('')+'</div>';
  }
- const excluded=items.filter(i=>i.result.warning).length;
- const undated=items.flatMap(item=>(item.undatedDays??[]).map(day=>
-  '<div class="icFund '+item.cardClass+'"><div>'+escapeText(item.name)+'<small>'+escapeText(item.code)+' · 净值日 '+escapeText(day.date)+'</small></div><b>'+signed(day.amount)+'</b></div>'));
+ const excluded=source.filter(i=>i.result.warning).length;
  const range=first?'统计范围为 '+first+' 至 '+last+'。':'暂无可按日期统计的收益。';
  const hasUS=items.some(i=>i.incomeGroup==='美股');
  const byPublication=incomeDateBasis==='us-first-seen';
@@ -102,7 +147,6 @@ export function incomeCalendar(items,today,state,{signed,escapeText,incomeDateBa
   '<div class="icLayout"><section class="icPanel">'+controls+grid+'</section>'+
   '<section class="icPanel icDetails" aria-live="polite">'+detail+'</section></div>'+
   (excluded?'<p class="pfWarning">'+excluded+' 只持仓需核对，仅保留此前校准时已保存的日收益。</p>':'')+
-  (undated.length?'<details class="pfLedger"><summary>美股公布日未知 · '+undated.length+' 笔未计入日历</summary>'+undated.join('')+'</details>':'')+
   '<p class="pfHelp">'+range+basis+'未公布、缺失和录入前的累计盈亏不计入。周一至周日为一周，跨月周显示整周。定投本金和预估不计入收益。</p>';
 }
 

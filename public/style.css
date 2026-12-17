@@ -86,6 +86,15 @@ button[data-action]:focus-visible{outline:3px solid #7596c9;outline-offset:3px}
 #holdingsSyncResult td:last-child{white-space:normal;min-width:200px}
 
 /* Compact toolbar and dialog controls. */
+#fundConfirm{width:min(444px,94vw);padding:clamp(18px,4vw,26px);box-shadow:0 18px 54px #13244d30}
+#fundConfirm h2{margin:0;font-size:19px}
+#fundConfirmTarget{display:flex;align-items:center;gap:10px;margin:16px 0 12px;padding:12px 14px;border-radius:9px;border:1px solid var(--fund-edge,#dbe4f4);background:var(--fund-bg,white);box-shadow:inset 4px 0 var(--fund-accent,#99adce)}
+#fundConfirmTarget b{flex:1;overflow-wrap:anywhere}
+#fundConfirmTarget small{color:#51627e;font-size:13px;font-variant-numeric:tabular-nums}
+#fundConfirmMessage{margin:0;color:#435575;line-height:1.8;overflow-wrap:anywhere}
+.confirmActions{display:flex;justify-content:flex-end;gap:10px;margin-top:22px}
+.confirmActions button{min-width:84px;padding:9px 14px}
+.confirmActions button:focus-visible{outline:2px solid #4275c6;outline-offset:3px}
 .toolbar{gap:10px;align-items:flex-start}
 .toolbar>label{align-self:flex-start;line-height:44px;white-space:nowrap}
 .toolbar>#status{order:10;flex-basis:100%;line-height:20px}
@@ -339,6 +348,9 @@ input[type=search]::-webkit-search-cancel-button{display:none}
 .icTotal strong{display:block;font-size:25px;overflow-wrap:anywhere}
 .icTotal small{margin-top:6px}
 .icSplit{display:flex;gap:4px 16px;flex-wrap:wrap;font-weight:600;font-size:13px;margin-top:4px}
+.icDetails{display:flex;flex-direction:column;align-self:stretch;min-height:360px}
+.icFundList{flex:1 1 0px;overflow-y:auto;scrollbar-width:thin}
+.icFundList>.icFund:first-child{margin-top:0}
 .icDetails h3,.icFund{display:flex;justify-content:space-between;align-items:center;gap:10px}
 .icDetails h3{font-size:15px;margin:16px 0 8px}
 .icDetails h3 small{font-weight:400}
