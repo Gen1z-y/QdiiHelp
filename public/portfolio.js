@@ -52,7 +52,7 @@ function investmentsMarkup({items}){
   metric('等待净值',waiting+' 期','净值公布后计算份额')+
   metric('在途资金（元）',money(transit),'已扣款，尚未计入份额')+'</section>';
  return summary+investmentForm(available,!plans.length)+
-  plans.map(i=>{
+  plans.sort((a,b)=>(b.investment.active?.amount??0)-(a.investment.active?.amount??0)).map(i=>{
    const inv=i.investment;
    return '<article class="planCard '+i.cardClass+'"><div class="planHead"><div class="pfName"><b>'+escapeText(i.name)+'</b><small>'+i.code+'</small></div>'+
     '<div class="planTerms">'+(inv.active?frequencyNames[inv.active.frequency]+' <b>'+money(inv.active.amount)+' 元</b><small>下次 '+inv.next+'</small>':'已暂停')+'</div>'+

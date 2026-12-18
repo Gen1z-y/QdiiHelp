@@ -120,3 +120,23 @@ test('基金持仓沿用首页名单和名称，匹配各基金的同步记录',
  assert.doesNotMatch(holdingsResultRow(rows[2],null),/data-sync-one/);
  assert.deepEqual(holdingsRows(funds,null).map(row=>row.status),['pending','pending','index']);
 });
+test('基金持仓忽略美股指数及其旧同步记录，保留主动美股、债基和其他市场指数',()=>{
+ const us={exposure:{known:true,markets:['US']}};
+ const funds=[
+  {code:'111111',name:'南方纳斯达克100指数发起(QDII)I',index:true},
+  {code:'222222',name:'摩根标普500指数(QDII)人民币A',index:true,plan:{indexMarketClosed:true}},
+  {code:'333333',name:'行情标识',indexQuote:{id:'NDX'}},
+  {code:'444444',name:'美国股票指数',index:true,plan:us},
+  {code:'555555',name:'纳斯达克股票精选',plan:us},
+  {code:'666666',name:'债券基金',bond:true},
+  {code:'777777',name:'沪深300指数',index:true,plan:{exposure:{known:true,markets:['CN']}}}
+ ];
+ const report={items:funds.slice(0,4).map(({code})=>({code,status:'updated'}))};
+ for(const saved of [null,report]){
+  const rows=holdingsRows(funds,saved);
+  assert.deepEqual(rows.map(r=>r.code),['555555','666666','777777']);
+  assert.equal(holdingsUpdatedFunds(rows,false),'');
+  assert.deepEqual(holdingsRows(funds.slice(0,4),saved),[]);
+ }
+ assert.equal(funds.length,7);
+});

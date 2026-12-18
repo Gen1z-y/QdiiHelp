@@ -1,7 +1,15 @@
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function isUsIndexFund({bond,index,indexQuote,plan,name}){
+ if(bond||(!index&&!indexQuote))return false;
+ const exposure=plan?.exposure;
+ if(exposure?.known&&exposure.markets?.length)return exposure.markets.length===1&&exposure.markets[0]==='US';
+ // 刷新首屏或休市时可能还没有行情和市场信息。
+ return !!plan?.indexMarketClosed||['NDX','SPX','IXIC'].includes(indexQuote?.id)||
+  /纳斯达克|纳指|NASDAQ|标普\s*500|S&P\s*500|道琼斯|美股/i.test(name??'');
+}
 export function holdingsRows(funds,report){
  const results=new Map((report?.items??[]).map(row=>[row.code,row]));
- return funds.map(fund=>{
+ return funds.filter(fund=>!isUsIndexFund(fund)).map(fund=>{
   const {code,name}=fund;
   if(fund.index||fund.indexQuote)return {code,name,status:'index',count:0};
   const result=results.get(code);
