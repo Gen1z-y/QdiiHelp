@@ -1,5 +1,5 @@
 import {bondReferenceState} from './bond-reference-display.js?v=20261216-bond-display';
-import {requestJson,readLines,mountOperations,refreshSummary,refreshFailureNotice,confirmFundAction} from './request.js?v=20261217-confirm';
+import {requestJson,readLines,mountOperations,refreshSummary,refreshFailureNotice,confirmFundAction} from './request.js?v=20261221-refresh';
 import {reliability,reliabilityPanel,bondErrorPanel} from './forecast-details.js?v=20261214-bond-fit';
 import {pageRows,pagination,holdingsRows,holdingsResultRow,holdingsReadState,holdingsComparison,holdingsAnnouncementLinks,holdingsDateSummary,holdingsUpdatedFunds} from './holdings-ui.js?v=20261113-holdings-list';
 import {forecastChart,detailHistoryChart} from './forecast-chart.js?v=20261022-period';
@@ -76,9 +76,14 @@ async function watchHistorySync(seq,date,startedAt=Date.now()){
   render();if(selected)void loadDetailHistory(selected,detailTab==='accuracy');
  }catch(e){if(seq===sequence)setHistorySyncStatus('warning','历史同步状态暂不可用：'+e.message);}
 }
+function applyCompletedFund(item){
+ const found=items.findIndex(f=>f.code===item.code);
+ if(found>=0)items[found]=item;else items.push(item);
+ queueCardUpdate(item.code);
+}
 async function fundStream(date,force,seq,holdingsSync=false,group=null){
  let result;
- const consume=line=>{if(!line.trim())return;const event=JSON.parse(line);if(event.type==='error')throw new Error(event.error);if(event.type==='progress'){if(holdingsSync){const bar=$('#holdingsProgress');if(event.total===null)bar.removeAttribute('value');else{bar.max=event.total||1;bar.value=event.completed;}$('#holdingsProgressText').textContent=`${event.phase==='recalculate'?'正在重新估算':'正在获取持仓'}：${event.completed} / ${event.total??'…'} 只${event.code?' · '+event.code+' '+event.name:''}${event.stage?' · '+event.stage:''}`;}else if(seq===sequence)loadingProgress(event);}if(!holdingsSync&&seq===sequence){if(event.type==='snapshot'&&!group&&event.data.items.length){items=event.data.items;activeDate=date;render();$('#status').textContent='已显示本机保存的结果，正在更新行情…';}if(event.type==='progress'&&event.item){const found=items.findIndex(f=>f.code===event.item.code);if(found>=0)items[found]=event.item;else items.push(event.item);queueCardUpdate(event.item.code);}}if(event.type==='progress'&&event.official&&seq===sequence){const p=event.official,found=items.findIndex(f=>f.code===p.code),old=found>=0?items[found]:null;const same=old?.date===p.date;const next={...(same?old:{}),code:p.code,name:p.name,bond:p.bond,index:p.index,group:p.group,date:p.date,record:{...(same?old?.record:{}),...(p.actual?{actual:p.actual}:{})},latestNav:p.latestNav,refreshing:true};if(found>=0)items[found]=next;else items.push(next);queueCardUpdate(p.code);}if(event.type==='result')result=event.data;};
+ const consume=line=>{if(!line.trim())return;const event=JSON.parse(line);if(event.type==='error')throw new Error(event.error);if(event.type==='progress'){if(holdingsSync){const bar=$('#holdingsProgress');if(event.total===null)bar.removeAttribute('value');else{bar.max=event.total||1;bar.value=event.completed;}$('#holdingsProgressText').textContent=`${event.phase==='recalculate'?'正在重新估算':'正在获取持仓'}：${event.completed} / ${event.total??'…'} 只${event.code?' · '+event.code+' '+event.name:''}${event.stage?' · '+event.stage:''}`;}else if(seq===sequence)loadingProgress(event);}if(!holdingsSync&&seq===sequence){if(event.type==='snapshot'&&!group&&event.data.items.length){items=event.data.items;activeDate=date;render();$('#status').textContent='已显示本机保存的结果，正在更新行情…';}if(event.type==='progress'&&event.item)applyCompletedFund(event.item);}if(event.type==='progress'&&event.official&&seq===sequence){const p=event.official,found=items.findIndex(f=>f.code===p.code),old=found>=0?items[found]:null;const same=old?.date===p.date;const next={...(same?old:{}),code:p.code,name:p.name,bond:p.bond,index:p.index,group:p.group,date:p.date,record:{...(same?old?.record:{}),...(p.actual?{actual:p.actual}:{})},latestNav:p.latestNav,refreshing:true};if(found>=0)items[found]=next;else items.push(next);queueCardUpdate(p.code);}if(event.type==='result')result=event.data;};
  await readLines(holdingsSync?'/api/holdings/sync':force?'/api/recalculate':'/api/funds?stream=1&date='+encodeURIComponent(date)+(group?'&group='+encodeURIComponent(group):''),force||holdingsSync?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({date,stream:true})}:{},consume);
  if(!result)throw new Error('数据连接中断，请重新刷新');return result;
 }
@@ -681,7 +686,10 @@ try{
  $('#status').textContent=items.length?'已显示保存的数据，点击“刷新数据”更新':'点击“刷新数据”获取基金数据';
 }catch(e){notice('无法读取保存的数据：'+e.message);}finally{$('#fundLoading').hidden=true;}
 // Poll saved task state only; never request upstream quotes in the background.
-mountOperations({api,onResults:async run=>{
+mountOperations({api,onProgress:(batch,run)=>{
+ if(busy||holdingsBusy||sorting||activeDate!==run.date)return false;
+ for(const item of batch)applyCompletedFund(item);
+},onResults:async run=>{
  if(busy||holdingsBusy||sorting)return false;
  if(activeDate&&activeDate!==run.date)return true;
  const saved=await api('/api/funds?cached=1&date='+encodeURIComponent(run.date));

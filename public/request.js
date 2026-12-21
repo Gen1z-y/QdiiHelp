@@ -83,9 +83,9 @@ export function refreshReport(run){
  const state=refreshState(run);
  return `<summary>${esc(state)} · ${esc(stamp(run.finishedAt??run.startedAt))}</summary><p>${run.status==='running'?`已完成 ${p.completed??0} / ${p.total??'…'} 只 · ${esc(p.name??p.code??'')} ${esc(p.stage??'')}`:`共 ${c.total??run.items.length} 只 · 已更新 ${c.updated??0} · 沿用缓存 ${c.cached??0} · 刷新异常 ${c.failed??failed.length} · 暂无预估且未公布 ${c.unavailable??0}`}</p>${run.error?'<p class="error">'+esc(run.error)+'</p>':''}${failed.length?`<button type="button" data-retry-refresh="${esc(run.id)}">只重试失败的 ${failed.length} 只</button>`:['failed','interrupted'].includes(run.status)?`<button type="button" data-repeat-refresh="${esc(run.id)}">重新执行本次刷新</button>`:''}<div class="tablewrap"><table><thead><tr><th>基金</th><th>处理结果</th><th>说明</th></tr></thead><tbody>${(run.items??[]).map(r=>`<tr><td>${esc(r.name)}<small>${esc(r.code)}</small></td><td>${esc({updated:'已更新',cached:r.error?'沿用旧结果':'复用有效缓存',failed:'失败'}[r.status]??r.status)}</td><td>${esc(r.error??r.warning??(!r.estimated&&!r.published?'暂无预估，等待数据条件满足':'已保存'))}</td></tr>`).join('')}</tbody></table></div><p class="muted">历史净值另在后台同步；暂不可估算与请求失败分别记录。刷新不会同步新的披露持仓。</p>`;
 }
-export function mountOperations({api,onResults}){
+export function mountOperations({api,onProgress,onResults}){
  const report=document.createElement('details');report.id='refreshReport';report.className='refreshReport';report.hidden=true;document.querySelector('#notice').after(report);
- let runs=[],polling=false,lastApplied='';
+ let runs=[],polling=false,lastApplied='',trayId='',received=0;
  async function retry(event){
   const target=event.target.closest('[data-retry-refresh],[data-repeat-refresh]');if(!target)return;target.disabled=true;
   try{if(target.dataset.retryRefresh)await api('/api/refresh/'+encodeURIComponent(target.dataset.retryRefresh)+'/retry',{method:'POST',body:'{}'});else{const run=runs.find(r=>r.id===target.dataset.repeatRefresh);await api('/api/refresh',{method:'POST',body:JSON.stringify({group:run?.group??null})});}await poll();}
@@ -97,7 +97,16 @@ export function mountOperations({api,onResults}){
   try{
    const data=await api('/api/refresh?brief=1');runs=data.runs??[];const latest=runs[0];
    if(latest){const content=refreshReport(latest);if(report.innerHTML!==content)report.innerHTML=content;report.hidden=false;}
-   // Apply all newly completed runs in completion order. A page may have been hidden.
+   // A tray refresh has no page stream. Only fetch new cards, never start a refresh.
+   const tray=runs.find(r=>r.source==='tray'&&r.status==='running');
+   if(tray?.id!==trayId){trayId=tray?.id;received=0;}
+   if(tray&&onProgress&&tray.progress?.completed>received){
+    const update=await api('/api/refresh/'+encodeURIComponent(trayId)+'?after='+received);
+    if(update.id===trayId&&update.status==='running'&&update.completedItems?.length){
+     if(onProgress(update.completedItems,tray)!==false)received+=update.completedItems.length;
+    }
+   }
+   // A page may have been hidden. Apply the newest completed snapshot once.
    const finished=runs.filter(r=>r.finishedAt&&['complete','partial'].includes(r.status)).sort((a,b)=>a.finishedAt.localeCompare(b.finishedAt));
    const newest=finished.at(-1),token=newest?newest.id+':'+newest.finishedAt:'';
    if(newest&&lastApplied!==token){const applied=await onResults(newest);if(applied!==false)lastApplied=token;}

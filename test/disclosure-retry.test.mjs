@@ -130,3 +130,63 @@ test('official NAV uses HTTPS DNS after both Eastmoney hosts fail system resolut
  assert.deepEqual(resolverCalls,[{name:'fundmobapi.eastmoney.com',type:'A'}]);
  assert.deepEqual(secureCalls.sort(),['987659','987660']);
 });
+
+test('连接超时直接尝试备用净值，双源失败保留两端原因',async t=>{
+ const original=globalThis.fetch;t.after(()=>{globalThis.fetch=original;});
+ let calls=0,invalid=false;
+ globalThis.fetch=async input=>{
+  if(new URL(input).hostname==='api.fund.eastmoney.com'){
+   calls++;throw new TypeError('fetch failed',{cause:{code:'UND_ERR_CONNECT_TIMEOUT'}});
+  }
+  return mobileResult([navRow('2026-11-23',invalid?'0':'1.07','0')],1);
+ };
+ assert.equal((await navs('987661',true))[0].value,1.07);
+ assert.equal(calls,1);
+ invalid=true;
+ await assert.rejects(navs('987661',true),/api\.fund.*UND_ERR_CONNECT_TIMEOUT.*fundmobapi.*格式异常/);
+});
+
+test('主接口迟迟不返回时，备用净值先展示并取消主请求',{timeout:6000},async t=>{
+ const original=globalThis.fetch;t.after(()=>{globalThis.fetch=original;});
+ let cancelled=false;
+ globalThis.fetch=async(input,{signal})=>{
+  if(new URL(input).hostname==='fundmobapi.eastmoney.com')return mobileResult([navRow('2026-11-23','1.08','0')],1);
+  return new Promise((resolve,reject)=>{
+   const timer=setTimeout(()=>resolve(Response.json({Data:{LSJZList:[navRow('2026-11-20','1.02','0')]}})),3200);
+   signal.addEventListener('abort',()=>{clearTimeout(timer);cancelled=true;reject(signal.reason);},{once:true});
+  });
+ };
+ const rows=await navs('987662',true);
+ assert.equal(rows[0].value,1.08);
+ assert.ok(cancelled);
+});
+
+test('主接口正常时不请求备用，备用空结果不能抢先覆盖有效净值',async t=>{
+ const original=globalThis.fetch;t.after(()=>{globalThis.fetch=original;});
+ let slow=false,mobileCalls=0;
+ globalThis.fetch=async input=>{
+  if(new URL(input).hostname==='fundmobapi.eastmoney.com'){mobileCalls++;return mobileResult([],0);}
+  if(slow)await new Promise(resolve=>setTimeout(resolve,2200));
+  return Response.json({Data:{LSJZList:[navRow('2026-11-23','1.09','0')]}});
+ };
+ assert.equal((await navs('987663',true))[0].value,1.09);
+ assert.equal(mobileCalls,0);
+ slow=true;
+ assert.equal((await navs('987663',true))[0].value,1.09);
+ assert.equal(mobileCalls,1);
+});
+
+test('备用接口日期落后于本机已获取的净值时，继续等待本轮主接口',async t=>{
+ const original=globalThis.fetch;t.after(()=>{globalThis.fetch=original;});
+ let first=true;
+ globalThis.fetch=async input=>{
+  if(new URL(input).hostname==='fundmobapi.eastmoney.com')
+   return mobileResult([navRow('2026-11-20','1.01','0')],1);
+  if(!first)await new Promise(resolve=>setTimeout(resolve,2100));
+  const date=first?'2026-11-23':'2026-11-24';
+  first=false;
+  return Response.json({Data:{LSJZList:[navRow(date,'1.07','0')]}});
+ };
+ assert.equal((await navs('987664',true))[0].date,'2026-11-23');
+ assert.equal((await navs('987664',true))[0].date,'2026-11-24');
+});

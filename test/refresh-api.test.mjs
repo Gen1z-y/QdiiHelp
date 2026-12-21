@@ -10,6 +10,13 @@ test('tray refresh reports partial failures, retries only failed funds, and page
   await wait(()=>output.includes('"type":"refresh-started"'));
   const running=await read('/api/refresh');assert.equal(running.runs[0].status,'running');
   const duplicate=await fetch(origin+'/api/refresh',{method:'POST',body:'{}'}).then(r=>r.json());assert.equal(duplicate.id,running.runs[0].id,'tray and page share the same running task');
+  await wait(()=>output.includes('"completed":1'));
+  const path='/api/refresh/'+duplicate.id;
+  const partial=await read(path+'?after=0');
+  assert.equal(partial.status,'running');
+  assert.deepEqual(partial.completedItems.map(f=>f.code),['006337']);
+  assert.deepEqual((await read(path+'?after=1')).completedItems,[]);
+  child.stdin.write('{"command":"test-release"}\n');
   await wait(()=>output.includes('"type":"refresh-result"'));
   const event=output.split('\n').filter(l=>l.startsWith('QDII_CONTROL ')).map(l=>JSON.parse(l.slice(13))).find(e=>e.type==='refresh-result');assert.equal(event.ok,true);assert.equal(event.warning,true);assert.match(event.message,/1 只刷新异常/);
   const report=(await read('/api/refresh')).runs[0];assert.equal(report.status,'partial');assert.deepEqual(report.items.filter(r=>r.error).map(r=>r.code),['123456']);

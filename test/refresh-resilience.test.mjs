@@ -20,7 +20,8 @@ test('whole-fund deadline releases preflight slots, discards late profiles and r
   const first=await realFetch(origin+'/api/funds?stream=1').then(r=>r.text());const events=first.trim().split('\n').map(l=>JSON.parse(l));const data=events.at(-1).data;
   assert.equal(data.items.length,5);
   for(const code of ['111111','222222','333333'])assert.match(data.items.find(f=>f.code===code).error,/超时/);
-  assert.equal(data.items.find(f=>f.code==='444444').error,null,'next fund completes after all three preflight slots time out');
+  assert.equal(data.items.find(f=>f.code==='444444').error,null,'independent fund completes');
+  assert.equal(events.find(e=>e.item).item.code,'444444','a fourth fund streams before the first three time out');
   assert.equal(profileCalls,3,'failed selection profile is reused by update, rather than retried three more times');
   recovered=true;for(const release of releases)release();await new Promise(r=>realTimer(r,30));
   const second=await realFetch(origin+'/api/funds').then(r=>r.json());

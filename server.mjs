@@ -492,11 +492,29 @@ async function list(...args){
  const task=listImpl(...args);listTasks.add(task);try{return await task;}finally{listTasks.delete(task);}
 }
 function profileIsBond(code){return !!store.data.profiles?.[code]?.profile?.bond;}
+// Split four workers between bonds and other funds. When one queue empties,
+// its workers take the other queue. Completion order never changes list order.
+async function refreshInOrder(codes,work){
+ const bonds=[],others=[],items=new Array(codes.length);
+ const knownBonds=new Set(Object.values(store.data.lastView).filter(v=>v.bond).map(v=>v.code));
+ codes.forEach((code,i)=>{
+  const bond=store.data.profiles?.[code]?.profile?.bond??(knownBonds.has(code)||!!store.data.bondHoldingsSnapshots?.[code]);
+  (bond?bonds:others).push(i);
+ });
+ async function worker(preferred,other){
+  while(preferred.length||other.length){
+   const i=preferred.shift()??other.shift();
+   items[i]=await work(codes[i]);
+  }
+ }
+ await Promise.all([worker(others,bonds),worker(others,bonds),worker(bonds,others),worker(bonds,others)]);
+ return items;
+}
 async function listImpl(date,onProgress=()=>{},{force=false,preserveHistory=false,holdingsForecastCodes=new Set(),group=null,codes:onlyCodes=null}={}) {const codes=store.data.watchlist.filter(code=>(!onlyCodes||onlyCodes.includes(code))&&(!group||(group==='bond'?(profileIsBond(code)||Object.values(store.data.lastView).some(v=>v.code===code&&v.bond)):(store.data.fundGroups?.[code]??'watch')===group)));let completed=0;onProgress({completed,total:codes.length});
  const stockTarget=date==='auto'?navObservation():date,inputs=new RefreshInputs();
  startFxDisplay(stockTarget);
  const fundTasks=new Map();
- const items=await mapLimit(codes,async c=>{
+ const items=await refreshInOrder(codes,async c=>{
   const onStage=stage=>onProgress({completed,total:codes.length,code:c,name:store.data.profiles?.[c]?.profile?.name??c,stage});
   let target=date==='auto'?null:date,plan=null;
   const item=await sharedUpdate(fundTasks,c,onStage,async({report:onStage,check,deadlineAt})=>{
@@ -602,7 +620,7 @@ async function listImpl(date,onProgress=()=>{},{force=false,preserveHistory=fals
    return decorate(plan?{...view,plan}:view,savedHistory(c,historyRoot)??{rows:[]},target);
   });
   onProgress({completed:++completed,total:codes.length,code:c,name:item.name,item});return item;
- },3);if(store.saveTimer)store.save();if(!preserveHistory)startHistorySync(codes);return {date,items,serverTime:new Date().toISOString(),historySync:!preserveHistory,fx:savedDisplayFx(stockTarget),fxUpdating:fxDisplayTasks.has(stockTarget)};}
+ });if(store.saveTimer)store.save();if(!preserveHistory)startHistorySync(codes);return {date,items,serverTime:new Date().toISOString(),historySync:!preserveHistory,fx:savedDisplayFx(stockTarget),fxUpdating:fxDisplayTasks.has(stockTarget)};}
 
 let historySyncTask=null;
 const historySyncQueue=new Set(),historySyncScheduled=new Set();
@@ -653,7 +671,16 @@ async function handleRequest(req,res){
     if(url.pathname==='/api/runtime'&&req.method==='GET')return send(res,200,{version:'2026.10.15-speed',startedAt,now:new Date().toISOString(),...runtimeStatus(),storage:store.backend??'json',lastSavedAt:store.lastSavedAt??null,saveError:store.lastError?.message??store.runtime?.error?.message??null,historySync:historySyncState,refreshes:refreshTasks.list().slice(0,5),calendars:calendarCoverage(),sources:sourceStatus(Object.values(store.data.lastView)),errors:runtimeErrors,memory:{heapUsed:process.memoryUsage().heapUsed,rss:process.memoryUsage().rss},historyCache:{fullFunds:store.history?.size??0,summaryFunds:store.historyRecent?.size??0}});
     if(url.pathname==='/api/refresh'&&req.method==='GET')return send(res,200,{runs:url.searchParams.get('brief')==='1'?refreshTasks.list().slice(0,5).map(r=>({...r,items:r.items.filter(item=>item.error),brief:true})):refreshTasks.list()});
     const refreshRoute=/^\/api\/refresh\/([^/]+)(\/retry)?$/.exec(url.pathname);
-    if(refreshRoute&&req.method==='GET'&&!refreshRoute[2]){const run=refreshTasks.get(refreshRoute[1]);return send(res,run?200:404,run??{error:'刷新记录不存在'});}
+    if(refreshRoute&&req.method==='GET'&&!refreshRoute[2]){
+     const run=refreshTasks.get(refreshRoute[1]);
+     if(!run)return send(res,404,{error:'刷新记录不存在'});
+     if(url.searchParams.has('after')){
+      const after=Number(url.searchParams.get('after'));
+      if(!Number.isSafeInteger(after)||after<0)return send(res,400,{error:'无效的刷新进度'});
+      return send(res,200,{id:run.id,status:run.status,completedItems:refreshTasks.completedItems(run.id,after)});
+     }
+     return send(res,200,run);
+    }
     if(url.pathname==='/api/history-sync'&&req.method==='GET'){const date=navObservation();return send(res,200,{...historySyncState,fx:savedDisplayFx(date),fxUpdating:fxDisplayTasks.has(date)});}
     if(url.pathname==='/api/global-markets' && req.method==='GET'){
       const force=url.searchParams.get('refresh')==='1';
