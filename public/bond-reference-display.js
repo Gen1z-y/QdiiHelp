@@ -14,6 +14,14 @@ function curveReference(curve){
  return {return:curve.return,label:'银行间曲线参考',message:(curve.tenorLabel?curve.tenorLabel+' · ':'')+'银行间行情截至 '+curve.time};
 }
 
+function blendReference(blend){
+ return {return:blend.return,label:'盘中综合参考',message:'指数与银行间曲线等权 · 行情截至 '+blend.time};
+}
+
+function savedIndexReference(index){
+ return {return:index.return,label:index.lowConfidence?'低可信参考':'指数拟合参考',message:'已保存的指数参考 · '+referenceTime(index)};
+}
+
 function partialCurveReference(sample,sealed=false){
  const coverage=Math.round(sample.coverage*100)+'%';
  return {partial:true,from:sample.baseDate,return:sample.return,
@@ -38,7 +46,7 @@ export function sealedBondReference(record,date){
  return partialCurveReference(partial,true);
 }
 
-export function bondReferenceState(f,now=new Date()){
+export function bondReferenceState(f,now=new Date(),{retainSameDay=false}={}){
  const r=f.bondReference;
  const actual=f.record?.actual,published=actual?.date===f.date;
  const {bondBlend:blend=f.record?.bondBlend,bondCurve:curve=f.record?.bondCurve,bondIndexReference:index=f.record?.bondIndexReference}=f;
@@ -56,16 +64,34 @@ export function bondReferenceState(f,now=new Date()){
   const [h,m]=sample.time.split(':').map(Number);
   return minutes-(h*60+m);
  };
- const fresh=age=>minutes<=1035&&age>=0&&age<=20;
- if(fresh(sampleAge(blend)))return {return:blend.return,label:'盘中综合参考',message:'指数与银行间曲线等权 · 行情截至 '+blend.time};
- const curveAge=sampleAge(curve);
- if(fresh(curveAge)&&(!current||curve.preferred))return curveReference(curve);
- if(!current&&!marketMessage&&!published&&index?.date===f.date&&validTime(indexTime)&&Number.isFinite(index.return))
-  return {return:index.return,label:index.lowConfidence?'低可信参考':'指数拟合参考',message:'已保存的指数参考 · '+indexTime};
- if(!current&&curveAge>20)return {...curveReference(curve),expired:true};
- const partial=f.record?.bondPartialCurve,partialAge=sampleAge(partial);
- if(!current&&validPartialCurve(partial)&&partialAge>=0&&partial.baseDate&&(!f.base||f.base.date===partial.baseDate&&!f.base.provisional))
-  return {...partialCurveReference(partial),expired:!fresh(partialAge)};
+ const partial=f.record?.bondPartialCurve;
+ const validBase=sample=>sample?.baseDate&&(!f.base||f.base.date===sample.baseDate&&!f.base.provisional);
+ if(retainSameDay){
+  // Keep the latest eligible sample. On ties prefer the blend, then the full curve.
+  const candidates=[
+   [blend,blendReference],
+   [!current||curve?.preferred?curve:null,curveReference],
+   [!current&&index?{...index,time:indexTime}:null,savedIndexReference],
+   [!current&&validPartialCurve(partial)?partial:null,partialCurveReference]
+  ];
+  const latest=candidates.filter(([sample])=>validBase(sample)&&sampleAge(sample)>=0)
+   .sort(([a],[b])=>b.time.localeCompare(a.time))[0];
+  if(latest){
+   const [sample,describe]=latest;
+   return {...describe(sample),from:sample.baseDate};
+  }
+ }else{
+  const fresh=age=>minutes<=1035&&age>=0&&age<=20;
+  if(fresh(sampleAge(blend)))return blendReference(blend);
+  const curveAge=sampleAge(curve);
+  if(fresh(curveAge)&&(!current||curve.preferred))return curveReference(curve);
+  if(!current&&!marketMessage&&!published&&index?.date===f.date&&validTime(indexTime)&&Number.isFinite(index.return))
+   return savedIndexReference(index);
+  if(!current&&curveAge>20)return {...curveReference(curve),expired:true};
+  const partialAge=sampleAge(partial);
+  if(!current&&validPartialCurve(partial)&&partialAge>=0&&validBase(partial))
+   return {...partialCurveReference(partial),expired:!fresh(partialAge)};
+ }
  if(current&&r.adaptive?.status==='unreliable')return {return:r.return,label:'低可信参考',message:'历史误差较大 · 仅供参考，暂停封存'};
  return {return:current?r.return:null,label:current?(!published&&f.date===today&&minutes<900?'盘中参考':'指数拟合参考'):(message??'等待指数行情'),message:current?(published?'已公布 · 保留原参考':'指数拟合参考 · 等待收盘 / 公布'):(message??'等待目标日债券指数行情')};
 }

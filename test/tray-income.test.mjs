@@ -53,7 +53,7 @@ test('跨净值日只保留一行合计，分别统计已计入的正式和预�
  assert.equal(snap.items.length,4);
  assert.equal(unpriced.actualIncome,null);
  assert.equal(rows({series:[first,start],item:pending,allowEstimate:false}).estimateIncome,null);
- const cached=rows({series:[first,start],item:{...pending,estimateLabel:'缓存'},allowEstimate:false,referenceOnly:true});
+ const cached=rows({series:[first,start],item:{...pending,estimateLabel:'缓存'},allowEstimate:false});
  assert.equal(cached.incomeNote,'缓存 +222.20 元');
  assert.equal(cached.estimateIncome,null);
  assert.equal(incomeSnapshot([untracked]).total.actual.value,null);

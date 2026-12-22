@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-test('desktop preserves an expired same-day curve with its timestamp until the target rolls over',async()=>{
+test('托盘持续汇总同日曲线预估并保留行情时间，换日后不沿用',async()=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'qdii-tray-reference-'));
  const target='2026-11-30',prior='2026-11-27';
  const codes=['111111','222222','333333','444444'];
@@ -82,19 +82,27 @@ test('desktop preserves an expired same-day curve with its timestamp until the t
   assert.match(daytime[1].estimateNote,/^银行间曲线参考/);
   assert.match(daytime[2].estimateNote,/^封存参考/);
   assert.match(daytime[3].estimateNote,/^曲线预估 · 36%/);
+  for(const time of ['16:12','16:13','16:14','17:16']){
+   now=target+'T'+time+':00+08:00';
+   const snapshot=await panel();
+   assert.deepEqual(snapshot.total.estimate,{count:2,value:1.1},time);
+   assert.deepEqual(snapshot.breakdown[0].estimate,{count:2,value:1.1},time);
+  }
   now=target+'T21:30:00+08:00';
   const evening=await desktop();
   const late=await panel();
   assert.deepEqual(late.items.map(item=>item.code),panelOrder);
-  assert.deepEqual(late.items.map(item=>item.incomeNote),['-0.40 元','+1.50 元']);
+  assert.deepEqual(late.items.map(item=>item.estimateIncome),[-0.4,1.5]);
+  assert.match(late.items[0].estimateNote,/15:52/);
+  assert.match(late.items[1].estimateNote,/15:53/);
   for(const item of late.items){
    assert.equal(item.estimateLabel,null);
-   assert.match(item.estimateNote,/参考金额未计入预估合计/);
+   assert.doesNotMatch(item.estimateNote,/未计入/);
    assert.doesNotMatch(item.estimateNote,/过期/);
   }
   const lateHoldings=await (await fetchLocally(url.replace('/tray/funds','/portfolio'))).json();
   assert.equal(lateHoldings.items[3].result.pending.label,'预估');
-  assert.equal(late.total.estimate.value,null);
+  assert.deepEqual(late.total.estimate,{count:2,value:1.1});
   assert.deepEqual(evening.map(item=>item.estimate),[.00044,-.00004,.0007,.00015]);
   assert.equal(evening[1].estimateLabel,null);
   assert.doesNotMatch(evening[1].estimateNote,/过期/);
@@ -109,6 +117,7 @@ test('desktop preserves an expired same-day curve with its timestamp until the t
   now='2026-12-01T10:00:00+08:00';
   const nextDay=await desktop();
   assert.equal(nextDay[1].estimate,null);
+  assert.deepEqual((await panel()).total.estimate,{count:0,value:null});
  }finally{
   if(app)await app.shutdown();
   globalThis.Date=RealDate;

@@ -187,6 +187,9 @@ test('债基当天预估当天：盘中仅参考，收盘封存，公布后计�
   assert.equal(trial.candidate.time,'17:15');
   assert.ok(trial.candidate.coverage>=.99);
   assert.equal(trial.baseline,null);
+  assert.equal(trial.dynamic.return,null);
+  assert.ok(Number.isFinite(trial.dynamic.prices.standard));
+  assert.ok(Number.isFinite(trial.dynamic.prices.medium));
   assert.equal(trialView.navEstimate.return,null);
   assert.equal((await get('/api/tray/funds')).items.find(f=>f.code==='460008').estimate,partialTray.estimate);
   // 当晚公布：封存值保留，样本计入 bond-fit-v1 独立分组。
@@ -211,6 +214,8 @@ test('债基当天预估当天：盘中仅参考，收盘封存，公布后计�
   assert.deepEqual(afterClose.record.bondPartialCurve,partialView.record.bondPartialCurve);
   assert.equal(afterClose.stats.pairedCount,0);
   assert.deepEqual(afterClose.record.bondCloseTrial,trial);
+  assert.equal(afterClose.bondCloseStats.dynamic.settled,1);
+  assert.equal(afterClose.bondCloseStats.dynamic.pairs,0);
   assert.equal(afterClose.bondCloseStats.candidateDays,1);
   assert.equal(afterClose.bondCloseStats.baselineDays,0);
   assert.equal(afterClose.bondCloseStats.pairs,0);

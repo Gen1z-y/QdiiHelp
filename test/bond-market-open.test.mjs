@@ -192,3 +192,25 @@ test('曲线预估在卡片和详情按涨跌着色，并标明覆盖率',()=>{
   }
  }
 });
+
+test('托盘保留当日最近的有效曲线或综合参考，收盘后不中断，正式公布后使用封存值',()=>{
+ const baseDate='2026-10-21',base={date:baseDate};
+ const bondCurve={date:target,baseDate,time:'17:00',return:.0007,preferred:true};
+ const bondBlend={...bondCurve,time:'16:45',return:.0004};
+ const f={date:target,base,bondCurve,bondBlend,bondReference:ref()};
+ const tray=(patch={},time='21:00')=>bondReferenceState({...f,...patch},at(time),{retainSameDay:true});
+ assert.equal(tray({},'17:16').return,.0007);
+ assert.equal(tray().return,.0007);
+ assert.equal(tray({bondBlend:{...bondBlend,time:'17:00'}}).return,.0004);
+ assert.equal(tray({bondCurve:null}).return,.0004);
+ assert.equal(tray({bondBlend:null},'16:59').return,-.0003);
+ assert.equal(tray({bondCurve:null,base:{date:'2026-10-20'}}).return,-.0003);
+ const savedIndex={date:target,baseDate,capturedAt:target+'T17:10:00+08:00',return:.0006};
+ assert.equal(tray({bondReference:null,bondIndexReference:savedIndex}).return,.0006);
+ assert.equal(tray({bondReference:null,bondIndexReference:{...savedIndex,capturedAt:target+'T16:50:00+08:00'}}).return,.0007);
+ assert.equal(tray().from,baseDate);
+ const partial={...bondCurve,time:'17:01',partial:true,coverage:.5,return:0};
+ assert.equal(tray({bondReference:null,record:{bondPartialCurve:partial}}).return,0);
+ const actual={date:target,previousDate:baseDate,value:1.01};
+ assert.equal(tray({record:{actual,bondCurve: {...bondCurve,return:.0009}}}).return,.0009);
+});

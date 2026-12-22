@@ -471,7 +471,7 @@ async function trayFunds(income=false){
   const reference=view.bond&&estimate.return===null?bondReferenceState({
    ...view,...bondDisplayValues(view,view.date,fundRecords(view.code),now),
    domesticClosure:bondObservation(chinaDate(now),view.latestNav?.date).closure
-  },now):null;
+  },now,{retainSameDay:true}):null;
   const hasReference=Number.isFinite(reference?.return);
   const item={code:view.code,name:view.name,date:view.date,estimate:estimate.return??reference?.return??null,actual:actual.return,
    estimateLabel:null,estimateNote:hasReference?[reference.label,reference.message].filter(Boolean).join('\n'):reference?.message??null,
@@ -484,7 +484,7 @@ async function trayFunds(income=false){
   if(view.bond&&Number.isFinite(item.estimate)&&(view.stale||view.error))item.estimateLabel='缓存';
   const allowEstimate=!view.error&&!view.stale&&(hasReference||
    !estimate.provisional&&!estimate.referenceOnly&&!estimate.partial&&estimate.targetConfirmed);
-  return incomeRow({item,view,position:positions[view.code],series,records,today,allowEstimate,referenceOnly:reference?.expired});
+  return incomeRow({item,view,position:positions[view.code],series,records,today,allowEstimate});
  });
  if(!income)return {items:rows};
  return incomeSnapshot(rows);
@@ -556,7 +556,7 @@ async function listImpl(date,onProgress=()=>{},{force=false,preserveHistory=fals
      const curves=await inputs.curve(target,sourceTime,()=>closing?loadBondCloseCurves(target):loadBondCurves(target,time));
      const options={name:view.name,holdings,history:{rows:returns},base:view.base,curves,time:sourceTime,closing};
      const sample=estimateBondCurve(target,{...options,allowPartial:true});
-     if(closing)return {close:sample};
+     if(closing)return {close:sample,tenors:sample?.partial===false?estimateBondTenors(target,options):null};
      return sample?.partial?{partial:sample}:sample?{legacy:sample,candidates:estimateBondTenors(target,options)}:null;
     }:()=>null;
     if(closing)onStage('采集银行间收盘曲线候选');
@@ -574,7 +574,7 @@ async function listImpl(date,onProgress=()=>{},{force=false,preserveHistory=fals
      const referenceState=bondReferenceState({...view,...bondDisplayValues(view,target,fundRecords(c),capturedAt)},capturedAt);
      const baseline=Number.isFinite(savedEstimate.return)&&!savedEstimate.partial&&!savedEstimate.referenceOnly?savedEstimate:
       referenceState.partial?null:{from:referenceState.from??view.base?.date,return:referenceState.return};
-     if(captureBondCloseTrial(next,{sample:curves?.close,baseline,target,baseDate:view.base?.date,now:capturedAt})){
+     if(captureBondCloseTrial(next,{sample:curves?.close,tenors:curves?.tenors,records:fundRecords(c),baseline,target,baseDate:view.base?.date,now:capturedAt})){
       store.data.records[key]=view.record=next;
       if(store.data.lastView[key])store.data.lastView[key].record=next;
       store.deferSave();
