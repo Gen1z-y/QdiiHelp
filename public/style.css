@@ -465,3 +465,14 @@ input[type=search]::-webkit-search-cancel-button{display:none}
  #investmentBody .pfSummary{padding:12px;gap:10px}
  #investmentBody .pfLedger li span:nth-child(2){flex:1;min-width:130px}
 }
+.bondClassPanel{margin:0 0 18px;padding:14px 18px;border:1px solid var(--fund-edge);border-radius:10px;background:var(--fund-bg);color:#324c46;font-size:13px;line-height:1.65}
+.bondClassHead{display:flex;align-items:baseline;gap:4px 12px;flex-wrap:wrap}
+.bondClassHead strong{color:#215f47;font-size:17px}
+.bondClassHead small{margin-left:auto}
+.bondClassPanel small,.bondClassPanel p{color:#536a63;font-size:12px}
+.bondClassPanel p{margin:5px 0}
+.bondMix{display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:8px;margin:12px 0 6px}
+.bondMix>div{background:#ffffffb8;border-radius:7px;padding:8px 12px}
+.bondMix strong{display:block;font-size:18px;font-variant-numeric:tabular-nums}
+.bondClassPanel summary,.bondClassPanel a{cursor:pointer;color:#24634c}
+.bondClassPanel details{margin-top:8px}

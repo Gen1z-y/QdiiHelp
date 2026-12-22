@@ -75,3 +75,12 @@ test('各类基金卡片精简为日期和涨跌，说明和估值区间仍可�
   assert.ok(html.includes('校准 +1.60%'));
  }
 });
+test('债基卡片与概览共用分类，区分债券市值占比和占净值仓位，旧服务返回仍可显示',()=>{
+ const s=screen(),f={...fixture(),bond:true,bondClass:{label:'短期信用债',strategy:'纯债基金',notes:['期限取自基金名称'],shares:{信用债:85,利率债:15},total:110,asOf:'2026-09-30',publishedAt:'2026-10-22'}};
+ assert.match(s.card(f),/111111 · 短期信用债/);
+ const html=s.show(f);
+ for(const part of ['短期信用债','纯债基金','85.00%','债券仓位占净值 110.00%','持仓截至 2026-09-30','分类依据','期限取自基金名称'])assert.ok(html.includes(part),part);
+ delete f.bondClass;
+ assert.match(s.card(f),/111111 · 债券基金/);
+ assert.doesNotMatch(s.show(f),/bondClassPanel/);
+});

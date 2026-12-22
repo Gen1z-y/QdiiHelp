@@ -16,7 +16,8 @@ import {compactArchives,compressMigrationBackup} from './lib/storage-maintenance
 import {reconstructForecast} from './lib/forecast-backfill.mjs';
 import {globalMarkets} from './lib/global-markets.mjs';
 import {configureQuoteCache,configureDatabaseQuoteCache} from './lib/quote-cache.mjs';
-import {syncHoldings,stockHoldingsReport,syncComparison} from './lib/holdings-sync.mjs';
+import {classifyBond} from './lib/bond-classification.mjs';
+import {syncHoldings,stockHoldingsReport,syncComparison,skipIndexHoldings} from './lib/holdings-sync.mjs';
 import {holdingsAnnouncements} from './lib/holdings-announcements.mjs';
 import {annotateNavPeriods,hasPublishedReturn} from './lib/nav-publication.mjs';
 import {bondObservation} from './lib/bond-date.mjs';
@@ -309,10 +310,11 @@ function bondDisplayValues(view,target,ownRecords,now=new Date()){
   bondBlend:blend?.date===target&&(published||blend.curveMethod===BOND_CURVE_MODEL)?blend:null,
   bondCurve:curve?.date===target&&Number.isFinite(curve.return)&&(published||!oldCurve)?{...curve,preferred:preferBondCurve(curve,bondComparison)}:null};
 }
-function decorate(view,history,target){
+function decorate(view,history,target,classificationDate=target){
  const ownRecords=fundRecords(view.code);
  const item={...publicView(view),latestNav:stampLatestNav(view.code,view.latestNav),group:store.data.fundGroups?.[view.code]??'watch',lastSync:store.data.lastHoldingsSync?.items?.find(r=>r.code===view.code)?.status??null,stats:stats(view.code,history.rows,target),history:{count:history.totalCount??history.rows.length,fetchedAt:history.fetchedAt,source:history.source,stale:!!history.stale,error:history.error},bondReference:null};
  if(view.bond){
+  item.bondClass=classifyBond(view.name,store.data.bondHoldingsSnapshots?.[view.code]??view.bondHoldings,classificationDate);
   Object.assign(item,bondDisplayValues(view,target,ownRecords));
   item.bondReferenceHistory=Object.entries(ownRecords).flatMap(([key,record])=>{
    const date=key.slice(7);
@@ -361,7 +363,7 @@ async function snapshot(date){
  if(usePostgres)await Promise.all(store.data.watchlist.map(code=>store.readHistory(code,{recent:true})));
  const items=snapshotViews(date).map(({view,fromSaved,requestedDate})=>{
   const history=savedHistory(view.code,historyRoot)??{rows:[]};
-  return {...decorate(view,history,view.date),...(date==='auto'&&view.bond?{domesticClosure:bondObservation(chinaDate(),view.latestNav?.date).closure}:{}),fromSaved,requestedDate};
+  return {...decorate(view,history,view.date,date==='auto'?chinaDate():date),...(date==='auto'&&view.bond?{domesticClosure:bondObservation(chinaDate(),view.latestNav?.date).closure}:{}),fromSaved,requestedDate};
  });
  return {date,items,serverTime:new Date().toISOString(),cached:true,fx:savedDisplayFx(date==='auto'?navObservation():date)};
 }
@@ -607,7 +609,7 @@ async function listImpl(date,onProgress=()=>{},{force=false,preserveHistory=fals
      }
     }
    }
-   check();const result=decorate(plan?{...view,plan}:view,history,target);
+   check();const result=decorate(plan?{...view,plan}:view,history,target,date==='auto'?chinaDate():date);
    result.refreshReused=!view.error&&!!checkedBefore&&view.checkedAt===checkedBefore;
    if(date==='auto'&&view.bond)result.domesticClosure=bondObservation(chinaDate(),view.latestNav?.date).closure;
    return result;
@@ -617,7 +619,7 @@ async function listImpl(date,onProgress=()=>{},{force=false,preserveHistory=fals
    target??=plan?.target??bondObservation(chinaDate(),known?.latestNav?.date).date;
    const old=store.data.lastView[c+':'+target];
    const view={...(old??{code:c,name:store.data.profiles?.[c]?.profile?.name??c,date:target,record:store.data.records[c+':'+target]??{},latestHoldings:null,bond:profileIsBond(c)}),error:error.message,stale:!!old};
-   return decorate(plan?{...view,plan}:view,savedHistory(c,historyRoot)??{rows:[]},target);
+   return decorate(plan?{...view,plan}:view,savedHistory(c,historyRoot)??{rows:[]},target,date==='auto'?chinaDate():date);
   });
   onProgress({completed:++completed,total:codes.length,code:c,name:item.name,item});return item;
  });if(store.saveTimer)store.save();if(!preserveHistory)startHistorySync(codes);return {date,items,serverTime:new Date().toISOString(),historySync:!preserveHistory,fx:savedDisplayFx(stockTarget),fxUpdating:fxDisplayTasks.has(stockTarget)};}
@@ -777,7 +779,7 @@ async function handleRequest(req,res){
       const previous=profile?.bond?store.data.bondHoldingsSnapshots?.[code]:(storedHolding&&(!viewHolding||storedHolding.asOf>=viewHolding.asOf)?storedHolding:viewHolding);
       let sync;
       if(!profile)sync={code,name,status:'failed',previousDate:previous?.asOf??null,date:null,count:0,message:'未能获取基金资料'};
-      else if(indexForFund(profile.name)||/联接|指数/.test(profile.name))sync={code,name,status:'unsupported',previousDate:null,date:null,count:0,message:'指数及ETF联接基金无披露持仓可同步'};
+      else if(skipIndexHoldings(profile))sync={code,name,status:'unsupported',previousDate:null,date:null,count:0,message:'指数及ETF联接基金无披露持仓可同步'};
       else try{
         if(profile.bond){
           stage('获取披露债券持仓');
@@ -806,7 +808,7 @@ async function handleRequest(req,res){
         const plan=profile?.bond?null:fundPlan(code,nav);
         const target=profile?.bond?bondObservation(chinaDate(),nav?.[0]?.date??known?.latestNav?.date).date:plan.target;
         const view=await update(code,target,{force:true,preserveHistory:true,syncHoldingsForecast:['updated','unchanged'].includes(sync.status),onStage:stage,inputs,plan,asOf:profile?.bond?target:plan.asOf});
-        item=decorate(view,savedHistory(code,historyRoot)??{rows:[]},target);
+        item=decorate(view,savedHistory(code,historyRoot)??{rows:[]},target,chinaDate());
         sync.calculationMessage=item.record?.actual?'实际已公布，保留历史净值与预测':item.error||item.modelError||(item.holdingsReestimated?'已按最新持仓重算预估':'预估处理完成');
       }catch(e){sync.message=(sync.message?sync.message+'；':'')+'估算刷新失败：'+e.message;}
       const latest=profile?.bond?store.data.bondHoldingsSnapshots?.[code]:store.data.holdingsSnapshots?.[code];

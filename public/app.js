@@ -1,7 +1,7 @@
 import {bondReferenceState} from './bond-reference-display.js?v=20261216-bond-display';
 import {requestJson,readLines,mountOperations,refreshSummary,refreshFailureNotice,confirmFundAction} from './request.js?v=20261221-refresh';
 import {reliability,reliabilityPanel,bondErrorPanel} from './forecast-details.js?v=20261214-bond-fit';
-import {pageRows,pagination,holdingsRows,holdingsResultRow,holdingsReadState,holdingsComparison,holdingsAnnouncementLinks,holdingsDateSummary,holdingsUpdatedFunds} from './holdings-ui.js?v=20261113-holdings-list';
+import {pageRows,pagination,holdingsRows,holdingsResultRow,holdingsReadState,holdingsComparison,holdingsAnnouncementLinks,holdingsDateSummary,holdingsUpdatedFunds} from './holdings-ui.js?v=20261222-bond-type';
 import {forecastChart,detailHistoryChart} from './forecast-chart.js?v=20261022-period';
 import {forecastInputs,fundFxImpact,accuracyPanel,contributionPanel,indexContributionRows,quoteStatusBadge,dateStatus,navPeriodLabel,estimateLabel,intervalNote,observationPanel} from './forecast-details.js?v=20261214-bond-fit';
 const $=s=>document.querySelector(s);
@@ -83,11 +83,11 @@ function applyCompletedFund(item){
 }
 async function fundStream(date,force,seq,holdingsSync=false,group=null){
  let result;
- const consume=line=>{if(!line.trim())return;const event=JSON.parse(line);if(event.type==='error')throw new Error(event.error);if(event.type==='progress'){if(holdingsSync){const bar=$('#holdingsProgress');if(event.total===null)bar.removeAttribute('value');else{bar.max=event.total||1;bar.value=event.completed;}$('#holdingsProgressText').textContent=`${event.phase==='recalculate'?'正在重新估算':'正在获取持仓'}：${event.completed} / ${event.total??'…'} 只${event.code?' · '+event.code+' '+event.name:''}${event.stage?' · '+event.stage:''}`;}else if(seq===sequence)loadingProgress(event);}if(!holdingsSync&&seq===sequence){if(event.type==='snapshot'&&!group&&event.data.items.length){items=event.data.items;activeDate=date;render();$('#status').textContent='已显示本机保存的结果，正在更新行情…';}if(event.type==='progress'&&event.item)applyCompletedFund(event.item);}if(event.type==='progress'&&event.official&&seq===sequence){const p=event.official,found=items.findIndex(f=>f.code===p.code),old=found>=0?items[found]:null;const same=old?.date===p.date;const next={...(same?old:{}),code:p.code,name:p.name,bond:p.bond,index:p.index,group:p.group,date:p.date,record:{...(same?old?.record:{}),...(p.actual?{actual:p.actual}:{})},latestNav:p.latestNav,refreshing:true};if(found>=0)items[found]=next;else items.push(next);queueCardUpdate(p.code);}if(event.type==='result')result=event.data;};
+ const consume=line=>{if(!line.trim())return;const event=JSON.parse(line);if(event.type==='error')throw new Error(event.error);if(event.type==='progress'){if(holdingsSync){const bar=$('#holdingsProgress');if(event.total===null)bar.removeAttribute('value');else{bar.max=event.total||1;bar.value=event.completed;}$('#holdingsProgressText').textContent=`${event.phase==='recalculate'?'正在重新估算':'正在获取持仓'}：${event.completed} / ${event.total??'…'} 只${event.code?' · '+event.code+' '+event.name:''}${event.stage?' · '+event.stage:''}`;}else if(seq===sequence)loadingProgress(event);}if(!holdingsSync&&seq===sequence){if(event.type==='snapshot'&&!group&&event.data.items.length){items=event.data.items;activeDate=date;render();$('#status').textContent='已显示本机保存的结果，正在更新行情…';}if(event.type==='progress'&&event.item)applyCompletedFund(event.item);}if(event.type==='progress'&&event.official&&seq===sequence){const p=event.official,found=items.findIndex(f=>f.code===p.code),old=found>=0?items[found]:null;const same=old?.date===p.date;const next={...(same?old:{}),code:p.code,name:p.name,bond:p.bond,bondClass:same?old.bondClass:undefined,index:p.index,group:p.group,date:p.date,record:{...(same?old?.record:{}),...(p.actual?{actual:p.actual}:{})},latestNav:p.latestNav,refreshing:true};if(found>=0)items[found]=next;else items.push(next);queueCardUpdate(p.code);}if(event.type==='result')result=event.data;};
  await readLines(holdingsSync?'/api/holdings/sync':force?'/api/recalculate':'/api/funds?stream=1&date='+encodeURIComponent(date)+(group?'&group='+encodeURIComponent(group):''),force||holdingsSync?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({date,stream:true})}:{},consume);
  if(!result)throw new Error('数据连接中断，请重新刷新');return result;
 }
-function fundMatches(f,query){return !query||f.code.includes(query)||f.name.toLowerCase().includes(query);}
+function fundMatches(f,query){return !query||f.code.includes(query)||f.name.toLowerCase().includes(query)||!!f.bondClass?.label.includes(query);}
 let sortMode='manual';
 try{sortMode=localStorage.getItem('qdii-sort')||'manual';}catch{}
 const sorters={
@@ -234,7 +234,7 @@ function fundCard(f,index,list,group,query=''){
  return `<article class="fundcard ${fundTypeClass(f)}" data-fund-code="${f.code}" data-card-group="${group}">
   ${unseen(f,group)?'<span class="dot" title="上次查看后有新的公布涨跌结果" aria-label="有新公布结果"></span>':''}
   <div class="cardhead">
-   <button data-action="view" class="fundbtn" data-select="${f.code}" title="${esc(f.name)}"><span class="fundName">${esc(f.name)}</span><small>${f.code} · ${f.bond?'债券基金':f.index||f.indexQuote?'指数基金':'按持仓估算'}</small></button>
+   <button data-action="view" class="fundbtn" data-select="${f.code}" title="${esc(f.name)}"><span class="fundName">${esc(f.name)}</span><small>${f.code} · ${f.bond?esc(f.bondClass?.label??'债券基金'):f.index||f.indexQuote?'指数基金':'按持仓估算'}</small></button>
    <div class="cardActions">
     <button data-action="update" data-move="${f.code}" data-move-group="${group}" data-step="-1" data-order-disabled="${!!(query||sortMode!=='manual'||index===0||boundary(-1))}" aria-label="上移 ${esc(f.name)}" ${disabled||index===0||boundary(-1)?'disabled':''}>↑</button>
     <button data-action="update" data-move="${f.code}" data-move-group="${group}" data-step="1" data-order-disabled="${!!(query||sortMode!=='manual'||index===list.length-1||boundary(1))}" aria-label="下移 ${esc(f.name)}" ${disabled||index===list.length-1||boundary(1)?'disabled':''}>↓</button>
@@ -436,7 +436,7 @@ function renderDetail(f) {
   el.innerHTML=`<div class="dialoghead"><div><h2>${esc(f.name)}</h2><small>${f.code} · 净值日期 ${esc(f.date)}</small></div><button data-action="neutral" id="closeDetail">关闭</button></div>
    ${f.navWarning?'<p class="note">'+esc(f.navWarning)+'</p>':''}
    ${detailTabs([
-    {id:'overview',label:'概览',html:overview+observationPanel(f)},
+    {id:'overview',label:'概览',html:overview+(f.bondClass?bondClassPanel(f):'')+observationPanel(f)},
     {id:'chart',label:'涨跌历史',html:detailHistoryPanel(f)},
     {id:'fit',label:'拟合与持仓',html:bondFitPanel(f)},
     {id:'accuracy',label:'准确性',html:accuracyContent(f)}
@@ -459,6 +459,25 @@ function renderDetail(f) {
   $('#closeDetail').onclick=()=>{selected=null;$('#detailDialog').close();};
  
   
+}
+function bondClassPanel(f){
+ const c=f.bondClass;
+ const parts=Object.entries(c.shares??{}).filter(([key,v])=>v>0||c.previousShares?.[key]>0).sort((a,b)=>b[1]-a[1]);
+ const ratio=v=>num(v,2)+'%';
+ const distribution=parts.length?`<div class="bondMix">${parts.map(([key,value])=>
+  `<div><small>${esc(key)}</small><strong>${ratio(value)}</strong>${c.previousShares?`<small>上期 ${ratio(c.previousShares[key])}</small>`:''}</div>`).join('')}</div>
+  <p>占全部债券市值 · 债券仓位占净值 ${ratio(c.total)}${c.previousAsOf?' · 上期 '+esc(c.previousAsOf):''}</p>`:'';
+ const profile=c.productDate?`<a href="https://fundf10.eastmoney.com/jbgk_${encodeURIComponent(f.code)}.html" target="_blank" rel="noopener noreferrer">基金概况</a>（${esc(c.productType??'天天基金')}，${esc(c.productDate)} 获取）`:'';
+ return `<div class="bondClassPanel ${fundTypeClass(f)}">
+  <div class="bondClassHead"><strong>${esc(c.label)}</strong>${c.strategy&&c.strategy!==c.label?'<span>'+esc(c.strategy)+'</span>':''}
+   ${c.asOf?'<small>持仓截至 '+esc(c.asOf)+'</small>':''}</div>
+  ${distribution}<p>${esc(c.notes.join('。'))}。</p>
+  <details><summary>分类依据</summary>
+   ${profile?'<p>'+profile+'</p>':''}
+   ${c.asOf?'<p>季报公布于 '+esc(c.publishedAt)+'。国债和政策性金融债归入利率债，其他金融债、企业债、短融和中票归入信用债。同业存单和转债单列。</p>':''}
+   <p>系统按债券市值判断风格。利率债或信用债占比达到 80% 时直接标注，达到 60% 时标为偏向该类。两类均不足 60% 且合计达到 80% 时标为综合债。近两期占比相差不超过 5 个百分点时参考均值。同业存单、转债或非政策性金融债达到 80% 时单独标注。</p>
+   <p>期限参考产品说明、跟踪标的、名称或已披露的超长国债占比，不能代表实时组合久期。持有期仅约束赎回时间。</p>
+  </details></div>`;
 }
 async function refresh(force=false,group=null) {
   force=force===true;

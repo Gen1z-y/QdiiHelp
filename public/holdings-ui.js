@@ -11,7 +11,7 @@ export function holdingsRows(funds,report){
  const results=new Map((report?.items??[]).map(row=>[row.code,row]));
  return funds.filter(fund=>!isUsIndexFund(fund)).map(fund=>{
   const {code,name}=fund;
-  if(fund.index||fund.indexQuote)return {code,name,status:'index',count:0};
+  if((fund.index||fund.indexQuote)&&(!fund.bond||/联接/.test(name)))return {code,name,status:'index',count:0};
   const result=results.get(code);
   if(result)return {...result,name};
   const holdings=fund.bond?fund.bondHoldings:fund.latestHoldings;
