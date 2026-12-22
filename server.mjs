@@ -5,6 +5,7 @@ import {navObservation,navEstimate,navSnapshot,observationPlan,previousNavDate,r
 import {PERIOD_VERSION,pendingPublications,marketProgress,publishedPeriod} from './lib/nav-period.mjs';
 import {session} from './lib/calendar.mjs';
 import {sharedUpdate} from './lib/update-task.mjs';
+import {withNavBatch} from './lib/nav-source.mjs';
 import {RefreshTasks} from './lib/refresh-tasks.mjs';
 import {RefreshInputs} from './lib/refresh-inputs.mjs';
 import {FundStatsCache} from './lib/fund-stats-cache.mjs';
@@ -491,7 +492,7 @@ async function trayFunds(income=false){
 async function list(...args){
  if(holdingsSyncTask)await holdingsSyncTask;
  if(recalculationTask&&!args[2]?.force)await recalculationTask;
- const task=listImpl(...args);listTasks.add(task);try{return await task;}finally{listTasks.delete(task);}
+ const task=withNavBatch(()=>listImpl(...args));listTasks.add(task);try{return await task;}finally{listTasks.delete(task);}
 }
 function profileIsBond(code){return !!store.data.profiles?.[code]?.profile?.bond;}
 // Split four workers between bonds and other funds. When one queue empties,
