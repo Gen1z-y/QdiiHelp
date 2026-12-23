@@ -713,6 +713,12 @@ $('#openPortfolio').onclick=async()=>{
 };
 $('#openCompare').onclick=()=>{$('#compareSearch').value='';renderPicker();$('#compareDialog').showModal();};
 $('#closeCompare').onclick=()=>$('#compareDialog').close();
+$('#compareDialog').addEventListener('close',()=>{
+ comparing.clear();
+ renderPicker();
+ renderComparison();
+ document.dispatchEvent(new CustomEvent('fund-selection',{detail:[]}));
+});
 $('#comparePicker').onchange=e=>{const target=e.target;if(!target.dataset.compare)return;if(target.checked){if(comparing.size>=8){target.checked=false;$('#compareSearchStatus').textContent='最多同时对比8只基金，请先取消已选基金。';return;}comparing.add(target.dataset.compare);}else comparing.delete(target.dataset.compare);renderPicker();renderComparison();document.dispatchEvent(new CustomEvent('fund-selection',{detail:[...comparing]}));};
 let nameTimer,nameSequence=0;
 function showFundName(name,code){const existing=items.find(f=>f.code===code);$('#fundNamePreview').textContent=name+(existing?(existing.group==='held'?' · 已在持仓':' · 已在自选'):'');$('#fundNamePreview').title=$('#fundNamePreview').textContent;}

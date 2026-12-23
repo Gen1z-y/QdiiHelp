@@ -15,6 +15,22 @@ test('基金选择允许第8只并拒绝第9只',()=>{
  const ninth={checked:true,dataset:{compare:'100008'}};button.onchange({target:ninth});assert.equal(selected.size,8);assert.equal(ninth.checked,false);assert.match(button.textContent,/8只/);assert.equal(events,1);
 });
 
+test('关闭基金对比时清空选择并同步列表、明细和走势',()=>{
+ const source=fs.readFileSync(new URL('../public/app.js',import.meta.url),'utf8');
+ const dialog=new EventTarget(),comparing=new Set(['100001','100002']);
+ const updates=[];
+ const document=new EventTarget();
+ document.addEventListener('fund-selection',e=>updates.push(['history',...e.detail]));
+ vm.runInNewContext(source.slice(source.indexOf("$('#openCompare').onclick="),source.indexOf("$('#comparePicker').onchange=")),{
+  $:id=>id==='#compareDialog'?dialog:{},comparing,document,CustomEvent,
+  renderPicker:()=>updates.push(['picker',...comparing]),
+  renderComparison:()=>updates.push(['comparison',...comparing])
+ });
+ dialog.dispatchEvent(new Event('close'));
+ assert.equal(comparing.size,0);
+ assert.deepEqual(updates,[['picker'],['comparison'],['history']]);
+});
+
 test('历史接口返回8条基金曲线并拒绝9只',async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'qdii-compare8-')),codes=Array.from({length:8},(_,i)=>String(100000+i));
  process.env.PORT='0';process.env.QDII_DATA_FILE=path.join(dir,'state.json');
