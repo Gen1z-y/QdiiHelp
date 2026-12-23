@@ -1,4 +1,4 @@
-import {bondReferenceState} from './bond-reference-display.js?v=20261216-bond-display';
+import {bondReferenceState} from './bond-reference-display.js?v=20261223-bond-day';
 import {requestJson,readLines,mountOperations,refreshSummary,refreshFailureNotice,confirmFundAction} from './request.js?v=20261221-refresh';
 import {reliability,reliabilityPanel,bondErrorPanel} from './forecast-details.js?v=20261214-bond-fit';
 import {pageRows,pagination,holdingsRows,holdingsResultRow,holdingsReadState,holdingsComparison,holdingsAnnouncementLinks,holdingsDateSummary,holdingsUpdatedFunds} from './holdings-ui.js?v=20261222-bond-type';
@@ -300,11 +300,33 @@ function closeTrialPanel(f){
   (d?'<details><summary>如何判断试算效果</summary><p>最近 60 次收盘采集按同一净值区间配对。动态试算先用过往实际涨跌扣除曲线价格贡献，估计每日残差。分期限试算至少对照 15 次才参与期限选择。与原预估配对至少 30 次、平均绝对误差降低至少 20%、超过 5 个蛋的次数减少，且 P90 误差和可用天数不变差，才进入人工复核。</p></details>':'')+
   '</section>';
 }
+function checkpointPanel(f){
+ if(!f.bondCheckpointStats?.length)return '';
+ const eggs=v=>Number.isFinite(v)?(v*10000).toFixed(1):'—';
+ const hit=s=>s?Math.round(s.direction*100)+'%':'—';
+ const matched=f.bondCheckpointStats.find(row=>row.slot==='14:50')?.vsEvening;
+ const summary=matched?'<p><strong>14:50 与 19:00</strong> · 同日核对 '+matched.day.count+' 天，采用值平均绝对误差分别为 '+eggs(matched.day.mae)+' 和 '+eggs(matched.evening.mae)+' 个蛋。</p>':'';
+ const table=f.bondCheckpointStats.map(({slot,shown,trial,paired,original})=>{
+  const key=slot==='14:50'?'<strong>14:50</strong>':esc(slot);
+  const pair=paired?eggs(original.mae)+' / '+eggs(paired.mae)+'（'+paired.count+' 日）':'—';
+  return '<tr><td>'+key+'</td><td>'+(shown?.count??0)+'</td><td>'+eggs(shown?.mae)+'</td><td>'+hit(shown)+'</td><td>'+pair+'</td><td>'+eggs(trial?.mae)+'</td><td>'+hit(trial)+'</td></tr>';
+ }).join('');
+ const samples=Object.entries(f.record?.bondCheckpoints??{}).sort(([a],[b])=>a.localeCompare(b));
+ const today=samples.map(([slot,s])=>'<tr><td>'+esc(slot)+'</td><td>'+esc(s.kind??'—')+'</td><td>'+eggs(s.original)+'</td><td>'+eggs(s.trial)+'</td><td>'+eggs(s.shown)+'</td></tr>').join('');
+ const day=f.record?.bondDayTrial;
+ const detail=day&&day.date===f.date?'<p>最近试算 '+esc(day.time)+' · '+eggs(day.trial)+' 个蛋 · 直接覆盖 '+Math.round(day.direct*100)+'% · 代理 '+Math.round(day.proxy*100)+'%'+
+  (day.proxyKinds?.length?'（'+esc(day.proxyKinds.join('、'))+'）':'')+' · 价格系数 '+num(day.scale,2)+' · 含 '+eggs(day.carry)+' 个蛋基础收益估计 · 同时段有效样本 '+day.training+' 日</p>':'';
+ return '<section><h3>债基分时准确性</h3>'+summary+detail+
+  (today?'<div class="tablewrap"><table><thead><tr><th>时点</th><th>原参考类型</th><th>原参考</th><th>试算</th><th>当时采用</th></tr></thead><tbody>'+today+'</tbody></table></div>':'')+
+  '<p class="muted">单位为蛋，1 个蛋等于 0.01 个百分点。每个时点起 5 分钟内取第一次有效刷新，按本基金最近 60 个已核对日统计。19:00 保留晚间估算。</p>'+
+  '<div class="tablewrap"><table><thead><tr><th>时点</th><th>采用天数</th><th>平均绝对误差</th><th>方向命中</th><th>同日误差 · 原参考 / 试算</th><th>试算误差</th><th>试算方向</th></tr></thead><tbody>'+table+'</tbody></table></div>'+
+  '<p class="muted">原参考含局部曲线。代理使用中票或短融行情推算，基础收益含未解释的价格变化。积累 10 日后按时段校准，再与原参考同日对照至少 15 日，达标才采用。缺失数据不补算。</p></section>';
+}
 function accuracyContent(f){
  const stats=Object.values(f.bondComparison??{});
  const error=value=>Number.isFinite(value)?(value*100).toFixed(4):'—';
  const intraday=f.bond?'<section><h3>债基盘中对照</h3><p class="muted">各时段取首组同次刷新的原曲线和指数参考，净值公布后核对。分期限曲线另与原曲线比较。误差单位为百分点。</p>'+(stats.some(row=>row.observed)?'<div class="tablewrap"><table><thead><tr><th>时段</th><th>曲线可用</th><th>指数可用</th><th>已核对</th><th>曲线平均误差</th><th>指数平均误差</th><th>曲线 / 指数 P90误差</th></tr></thead><tbody>'+stats.map(row=>'<tr><td>'+esc(row.label)+'</td><td>'+row.curveDays+'/'+row.observed+'</td><td>'+row.baselineDays+'/'+row.observed+'</td><td>'+row.pairs+'</td><td>'+error(row.curve?.mae)+'</td><td>'+error(row.baseline?.mae)+'</td><td>'+error(row.curve?.p90)+' / '+error(row.baseline?.p90)+'</td></tr>').join('')+'</tbody></table></div>':'<p class="muted">暂无盘中刷新记录。</p>')+'</section>':'';
- return intraday+closeTrialPanel(f)+reliabilityPanel(f)+accuracyPanel(f.stats);
+ return (f.bondCheckpointStats?checkpointPanel(f):'')+intraday+closeTrialPanel(f)+reliabilityPanel(f)+accuracyPanel(f.stats);
 }
 
 function render() {
@@ -447,7 +469,10 @@ function renderDetail(f) {
    const partial=usesReference&&reference.partial;
    const tag=usesReference?'<sup class="intradayTag">'+esc(reference.label)+'</sup>':'';
    const status=usesReference?reference.message:a?'已公布，可核对':Number.isFinite(est?.return)?(f.record?.sealedAt?'已封存 · 等公布':'收盘后预估'):reference.message;
-   const overview=`<div class="detailsummary">
+  const dayTrial=f.record?.bondDayTrial;
+  const dayNote=!a&&!Number.isFinite(est?.return)&&dayTrial?.date===f.date&&Number.isFinite(dayTrial?.trial)?
+   '<p class="muted">最近盘中试算 · 行情截至 '+esc(dayTrial.time)+' · '+pct(dayTrial.trial)+' · 直接覆盖 '+Math.round(dayTrial.direct*100)+'% · 代理 '+Math.round(dayTrial.proxy*100)+'% · '+(reference.label==='分时校准参考'?'已采用':'仅供对照')+'，详见准确性</p>':'';
+  const overview=`${dayNote}<div class="detailsummary">
     <div class="tile"><small>${esc(navPeriodLabel(est,f.date))}${partial?'':f.record?.forecast?.model?.method==='bond-nav-median-v1'?' · '+esc(estimateLabel(f)):est?.mode==='cumulative'?'合计预估':'预估'}${tag}</small><strong class="${color(shownReturn)}">${pct(shownReturn)}</strong>${partial?'':calibrationBadge(f,shownReturn)}<small>${esc(status)}</small></div>
     ${officialReturnTile(f)}
     <div class="tile"><small>最新公布 · ${esc(f.latestNav?.date??'—')}</small><strong class="${color(navReturnValue(f.latestNav))}">${pct(navReturnValue(f.latestNav))}</strong></div>
@@ -527,7 +552,7 @@ async function refresh(force=false,group=null) {
 }
 function showRefreshResult(run){
  const groupLabel={held:'持有',watch:'自选',bond:'债基'}[run.group]??'';
- const label=run.source==='tray'?'托盘':groupLabel;
+ const label=run.source==='tray'?'托盘':run.source==='bond-checkpoint'?'债基分时采样':groupLabel;
  $('#status').textContent=label+refreshSummary(run)+(label&&run.finishedAt?' · '+time(run.finishedAt):'');
  notice(refreshFailureNotice(run));
 }

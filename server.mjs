@@ -48,6 +48,7 @@ import {pruneOldObservations} from './lib/retention.mjs';
 import {replaySealedForecasts} from './lib/replay-audit.mjs';
 import {bondReference,checkLegacyBondProxy,usableBondReference} from './lib/bond-reference.mjs';
 import {bondFitForecast} from './lib/bond-forecast.mjs';
+import {bondCheckpoint,captureCheckpoint,checkpointStats,daytimeTrial} from './lib/bond-checkpoints.mjs';
 import {bondCurveTime,loadBondCurves} from './lib/bond-curves.mjs';
 import {bondCloseReady,loadBondCloseCurves} from './lib/bond-close-curves.mjs';
 import {bondClosePilotCodes,bondCloseTrialStats,captureBondCloseTrial} from './lib/bond-close-trial.mjs';
@@ -317,6 +318,7 @@ function decorate(view,history,target,classificationDate=target){
  if(view.bond){
   item.bondClass=classifyBond(view.name,store.data.bondHoldingsSnapshots?.[view.code]??view.bondHoldings,classificationDate);
   Object.assign(item,bondDisplayValues(view,target,ownRecords));
+  item.bondCheckpointStats=checkpointStats(ownRecords,target);
   item.bondReferenceHistory=Object.entries(ownRecords).flatMap(([key,record])=>{
    const date=key.slice(7);
    const reference=date<=view.date?sealedBondReference(record,date):null;
@@ -515,7 +517,7 @@ async function refreshInOrder(codes,work){
 }
 async function listImpl(date,onProgress=()=>{},{force=false,preserveHistory=false,holdingsForecastCodes=new Set(),group=null,codes:onlyCodes=null}={}) {const codes=store.data.watchlist.filter(code=>(!onlyCodes||onlyCodes.includes(code))&&(!group||(group==='bond'?(profileIsBond(code)||Object.values(store.data.lastView).some(v=>v.code===code&&v.bond)):(store.data.fundGroups?.[code]??'watch')===group)));let completed=0;onProgress({completed,total:codes.length});
  const stockTarget=date==='auto'?navObservation():date,inputs=new RefreshInputs();
- startFxDisplay(stockTarget);
+ if(group!=='bond'||!onlyCodes)startFxDisplay(stockTarget);
  const fundTasks=new Map();
  const items=await refreshInOrder(codes,async c=>{
   const onStage=stage=>onProgress({completed,total:codes.length,code:c,name:store.data.profiles?.[c]?.profile?.name??c,stage});
@@ -543,11 +545,13 @@ async function listImpl(date,onProgress=()=>{},{force=false,preserveHistory=fals
    check();
    if(view.bond&&!view.error&&!(view.record?.actual?.date===target&&!force)){
     const holdings=store.data.bondHoldingsSnapshots?.[c];
-    const now=new Date(),time=!force&&!view.record?.actual?bondCurveTime(target,now):null;
+    const now=new Date(),trialOnly=!session(target,'CN').known;
+    const time=!force&&!view.record?.actual&&(!trialOnly||bondCheckpoint(now))?bondCurveTime(target,now,{trialOnly}):null;
     const reference=inputs.bond(c,target,()=>bondReference(target,{history,holdings,now})).catch(()=>null);
     const closing=!force&&!view.record?.actual&&bondClosePilotCodes.has(c)&&bondCloseReady(target,now)
      &&view.record?.bondCloseTrial?.candidate?.partial!==false;
-    const navCheck=time||closing?inputs.nav(c,()=>navs(c,true)).catch(()=>null):Promise.resolve(null);
+    const checkpoint=!force&&target===chinaDate(now)&&bondCheckpoint(now);
+    const navCheck=time||closing||checkpoint?inputs.nav(c,()=>navs(c,true)).catch(()=>null):Promise.resolve(null);
     const curve=(time||closing)&&holdings&&view.base&&!view.base.provisional?async()=>{
      const nav=await navCheck;
      if(!nav||nav.some(row=>row.date===target))return null;
@@ -555,16 +559,17 @@ async function listImpl(date,onProgress=()=>{},{force=false,preserveHistory=fals
      const sourceTime=closing?'17:15':time;
      const curves=await inputs.curve(target,sourceTime,()=>closing?loadBondCloseCurves(target):loadBondCurves(target,time));
      const options={name:view.name,holdings,history:{rows:returns},base:view.base,curves,time:sourceTime,closing};
-     const sample=estimateBondCurve(target,{...options,allowPartial:true});
+     const sample=trialOnly?null:estimateBondCurve(target,{...options,allowPartial:true});
      if(closing)return {close:sample,tenors:sample?.partial===false?estimateBondTenors(target,options):null};
-     return sample?.partial?{partial:sample}:sample?{legacy:sample,candidates:estimateBondTenors(target,options)}:null;
+     const factors=time&&time<'15:00'?estimateBondCurve(target,{...options,proxyTrial:true}):null;
+     return {factors,history:options.history,...(sample?.partial?{partial:sample}:sample?{legacy:sample,candidates:estimateBondTenors(target,options)}:{})};
     }:()=>null;
     if(closing)onStage('采集银行间收盘曲线候选');
     else if(time)onStage('比较银行间收益率曲线与债券指数');
     const [ref,curves,nav]=await Promise.all([reference,Promise.resolve().then(curve).catch(()=>null),navCheck]);
     check();
     // The official NAV can arrive while the shared close curves are in flight.
-    const navBeforeCapture=closing&&curves?.close?await navs(c,true).catch(()=>null):nav;
+    const navBeforeCapture=((closing&&curves?.close)||checkpoint)?await navs(c,true).catch(()=>null):nav;
     check();
     if(ref){store.data.bondRefs??={};store.data.bondRefs[c]=ref;}
     const key=c+':'+target,record=store.data.records[key];
@@ -580,11 +585,11 @@ async function listImpl(date,onProgress=()=>{},{force=false,preserveHistory=fals
       store.deferSave();
      }
     }
-    if(time&&!closing&&record&&!record.actual&&nav&&!nav.some(row=>row.date===target)){
+    if((time&&!closing||checkpoint==='19:00')&&record&&!record.actual&&navBeforeCapture&&!navBeforeCapture.some(row=>row.date===target)){
      const next={...record};
      const baseline=usableBondReference(target,ref,now,holdings),capturedAt=new Date();
      const legacy=curves?.legacy,candidates=curves?.candidates;
-     const saved=captureBondComparison(next,{date:target,time,curve:legacy,baseline,now:capturedAt,curveMethod:BOND_CURVE_MODEL});
+     const saved=!!time&&!trialOnly&&captureBondComparison(next,{date:target,time,curve:legacy,baseline,now:capturedAt,curveMethod:BOND_CURVE_MODEL});
      const savedTenors=captureBondTenors(next,{date:target,time,legacy,candidates,baseline,now:capturedAt});
      const records=legacy?fundRecords(c):null;
      const comparison=records?bondComparisonStats(records,target,BOND_CURVE_MODEL):null;
@@ -602,7 +607,23 @@ async function listImpl(date,onProgress=()=>{},{force=false,preserveHistory=fals
      const partial=curves?.partial;
      const newerPartial=partial&&(!next.bondPartialCurve||partial.time>next.bondPartialCurve.time);
      if(newerPartial)next.bondPartialCurve=partial;
-     if(saved||savedTenors||newer||newerBlend||newerPartial){
+     const own=records??fundRecords(c),from=view.base?.date;
+     const trial=curves?.factors?daytimeTrial({date:target,from,time,now:capturedAt,
+      factors:curves.factors,history:curves.history,records:own}):null;
+     const updateTrial=trial&&(!next.bondDayTrial||trial.time>next.bondDayTrial.time);
+     if(updateTrial)next.bondDayTrial=trial;
+     let captured=false;
+     if(checkpoint&&checkpoint===bondCheckpoint(capturedAt)&&!view.base?.provisional&&!next.bondCheckpoints?.[checkpoint]){
+      const candidate={...view,record:{...next,bondDayTrial:null}};
+      const formal=navEstimate(candidate);
+      const refState=bondReferenceState({...candidate,...bondDisplayValues(candidate,target,own,capturedAt)},capturedAt);
+      const official=Number.isFinite(formal.return)&&!formal.partial&&!formal.provisional&&formal.from===from;
+      // A stale afternoon quote must not be scored as a fresh 19:00 estimate.
+      const usable=!refState.expired&&(!refState.from||refState.from===from);
+      const original=trialOnly?null:official?formal.return:usable?refState.return:null;
+      captured=captureCheckpoint(next,{date:target,from,now:capturedAt,trial,original,kind:official?'收盘预估':refState.label});
+     }
+     if(saved||savedTenors||newer||newerBlend||newerPartial||updateTrial||captured){
       store.data.records[key]=next;
       view.record=next;
       if(store.data.lastView[key])store.data.lastView[key].record=next;
@@ -892,10 +913,28 @@ serverReady.catch(()=>{});
 server.listen(port,'127.0.0.1',()=>{
  port=server.address().port;origin=`http://127.0.0.1:${port}`;
  startupPruneTask=Promise.resolve(backups.prune()).catch(e=>console.error('备份保留上限检查失败：'+e.message)).finally(()=>{startupPruneTask=null;});
- console.log(`QdiiHelp 已启动：${origin}\n数据存储：${usePostgres?'PostgreSQL · qdiihelp':store.file}\n数据仅在手动操作时更新。`);
+ console.log(`QdiiHelp 已启动：${origin}\n数据存储：${usePostgres?'PostgreSQL · qdiihelp':store.file}\n债基分时采样：${sampleBonds?'开启':'关闭'}。`);
 
 });
 server.on('error',e=>{console.error(e.code==='EADDRINUSE'?`端口${port}已占用，请打开现有页面或设置 PORT。`:e);process.exitCode=1;});
+// Use the normal supervised refresh queue, including its shutdown/restore guards.
+// No backfilling after sleep. A busy instance can retry within the five-minute window.
+const sampleBonds=process.env.QDII_BOND_CHECKPOINTS!=='0';
+let lastBondSlot=null;
+function sampleBondGroup(){
+ if(!sampleBonds||shuttingDown||!server.listening)return;
+ const now=new Date(),slot=bondCheckpoint(now),date=chinaDate(now);
+ if(!slot||lastBondSlot===date+slot||runtimeStatus().busy)return;
+ const known=new Set(Object.values(store.data.lastView).filter(v=>v.bond).map(v=>v.code));
+ const codes=store.data.watchlist.filter(c=>{
+  const r=store.data.records[c+':'+date];
+  return (profileIsBond(c)||known.has(c))&&!r?.actual&&!r?.bondCheckpoints?.[slot];
+ });
+ if(!codes.length)return;
+ lastBondSlot=date+slot;
+ startRefresh({date:'auto',group:'bond',codes,source:'bond-checkpoint'}).promise.catch(e=>recordError('债基分时采样失败：'+e.message));
+}
+const checkpointTimer=setInterval(sampleBondGroup,15000).unref();
 let lastMaintenance=Date.now();
 const maintenanceTimer=setInterval(()=>{
  if(shuttingDown||maintenanceTask)return;
@@ -920,10 +959,10 @@ const maintenanceTimer=setInterval(()=>{
 setTimeout(maybeAutoHoldingsSync,60000).unref?.();
 let storageCloseTask;
 function closeStorage(){return storageCloseTask??=(async()=>{if(usePostgres)await store.close();else if(store.saveTimer)store.save();})();}
-server.on('close',()=>{clearInterval(maintenanceTimer);void closeStorage().catch(e=>console.error('数据库关闭失败：'+e.message));});
+server.on('close',()=>{clearInterval(maintenanceTimer);clearInterval(checkpointTimer);void closeStorage().catch(e=>console.error('数据库关闭失败：'+e.message));});
 export function runtimeStatus(){return {busy:!!(restoring||holdingsSyncTask||recalculationTask||listTasks.size||inflight.size||[...activeRequests].some(r=>!r.passive)||backups.task||historySyncTask||maintenanceTask||startupPruneTask||refreshTasks.pending().length||trayRefreshTasks.size||fxDisplayTasks.size),shuttingDown,operations:{refreshes:refreshTasks.pending().length,holdingsSync:!!holdingsSyncTask,recalculation:!!recalculationTask,historySync:!!historySyncTask,fxReference:fxDisplayTasks.size>0,backup:!!backups.task,restoring,maintenance:!!maintenanceTask}};}
 export const shutdown=gracefulLifecycle({
- begin(){shuttingDown=true;clearInterval(maintenanceTimer);},
+ begin(){shuttingDown=true;clearInterval(maintenanceTimer);clearInterval(checkpointTimer);},
  pending(){return [...activeRequests].map(r=>r.task).concat([...listTasks,...fxDisplayTasks.values(),...trayRefreshTasks,...refreshTasks.pending(),...inflight.values(),holdingsSyncTask,recalculationTask,historySyncTask,maintenanceTask,startupPruneTask,backups.task]);},
  async close(){
   await new Promise((resolve,reject)=>{server.close(error=>error?reject(error):resolve());server.closeIdleConnections?.();});

@@ -66,6 +66,11 @@ export function bondReferenceState(f,now=new Date(),{retainSameDay=false}={}){
  };
  const partial=f.record?.bondPartialCurve;
  const validBase=sample=>sample?.baseDate&&(!f.base||f.base.date===sample.baseDate&&!f.base.provisional);
+ const day=f.record?.bondDayTrial;
+ const age=sampleAge({...day,return:day?.trial});
+ if(day?.preferred&&day.method==='bond-day-v1'&&age>=0&&age<=10&&minutes<900&&day.from===f.base?.date&&!f.base?.provisional){
+  return {return:day.trial,from:day.from,label:'分时校准参考',message:'行情截至 '+day.time+' · 直接覆盖 '+Math.round(day.direct*100)+'% · 代理 '+Math.round(day.proxy*100)+'%'};
+ }
  if(retainSameDay){
   // Keep the latest eligible sample. On ties prefer the blend, then the full curve.
   const candidates=[
