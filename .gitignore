@@ -41,6 +41,12 @@ pgpass.conf
 /.vscode/
 /.idea/
 
+# Android local build files
+/android/out/
+/android/tools/
+*.apk
+*.idsig
+
 # Runtime exports, database dumps and build artifacts
 /logs/
 /cache/

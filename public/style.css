@@ -106,7 +106,7 @@ button[data-action]:focus-visible{outline:3px solid #7596c9;outline-offset:3px}
 .compareSearchBar{margin:16px 0;gap:18px}
 .compareSearchBar>p{margin:0;flex-shrink:0}
 #compareSearch{width:280px}
-:is(#refresh,#openHoldings,#openMarkets,#openInvestments){display:inline-flex;align-items:center;justify-content:center;gap:7px}
+:is(#refresh,#openHoldings,#openMarkets,#openInvestments,#openMobile){display:inline-flex;align-items:center;justify-content:center;gap:7px}
 .buttonIcon{width:18px;height:18px;flex-shrink:0}
 @media(max-width:1050px){#addForm{margin-left:0}#fundNamePreview{max-width:100%;white-space:normal;position:static;grid-column:1/-1}#addForm:has(#fundNamePreview:not(:empty)){margin-bottom:0}}
 @media(max-width:600px){#addForm{width:100%;flex-basis:100%;grid-template-columns:100px 108px minmax(0,1fr)}#addForm>button{grid-column:auto}.compareSearchBar{gap:10px}#compareSearch{width:100%}.toolbar>label{white-space:normal;line-height:1.6}}
@@ -129,7 +129,7 @@ input[type=search]::-webkit-search-cancel-button{display:none}
 .historySyncBadge[data-state=warning]{background:#b66b16}
 .historySyncBadge[data-state=syncing]{animation:historySyncPulse 1.2s ease-in-out infinite}
 @keyframes historySyncPulse{50%{box-shadow:0 0 0 3px #3569ac30}}
-@media(prefers-reduced-motion:reduce){.historySyncBadge[data-state=syncing]{animation:none}}.toolbar>#headerActions{display:inline-flex;flex-wrap:nowrap;flex-shrink:0}
+@media(prefers-reduced-motion:reduce){.historySyncBadge[data-state=syncing]{animation:none}}.toolbar>#headerActions{display:inline-flex;flex-wrap:wrap;max-width:100%;flex-shrink:0}
 #holdingsDialog .dialoghead{flex-wrap:wrap}#holdingsDialog .dialoghead .privacyButtons{margin-left:auto}#holdingsSearch{width:230px;max-width:45vw}@media(max-width:600px){#holdingsDialog .dialoghead{gap:6px}#holdingsDialog .dialoghead .privacyButtons{width:100%;margin-left:0;gap:6px}#holdingsDialog .dialoghead button{padding:9px 10px;font-size:12px}}#holdingsProgressText,#recalculateStatus{overflow-wrap:anywhere}
 @media(max-width:600px){#addForm{width:100%;flex-basis:100%;grid-template-columns:150px minmax(100px,1fr)}#addForm>button{grid-column:1/-1}.compareSearchBar>.clearableInput{width:100%}}
 .marketPin{background:#f3f7ff;border:1px solid #bfd0ef;border-radius:7px;color:#17365e;width:150px;box-sizing:border-box}.marketPin .marketPoints{font-size:19px}.marketPoints small{font-weight:400}#marketStatus:empty{display:none}
@@ -485,3 +485,5 @@ input[type=search]::-webkit-search-cancel-button{display:none}
  .bondCloseMetrics td{text-align:right}
  .bondCloseMetrics td:first-child{background:#f2f4fa;font-weight:600}
 }
+
+#mobileDialog{width:min(480px,94vw);color:#193e3c}#mobileDialog p{font-size:14px;line-height:1.7}#mobileForm .pfInputs{grid-template-columns:minmax(0,1fr);margin:12px 0}#mobileText{display:block;width:100%;margin-top:5px}#mobileStatus{padding:10px 14px;background:#edf6f4;color:#085957;border-radius:8px}#mobileQR{display:block;width:auto;max-width:100%;margin:auto;image-rendering:pixelated}#mobileDialog summary{cursor:pointer}#mobileDisable{color:#ad2b36}

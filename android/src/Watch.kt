@@ -1,0 +1,266 @@
+package cn.qdiihelp.mobile
+
+import android.app.*
+import android.app.job.*
+import android.content.*
+import android.os.*
+import android.webkit.*
+import java.time.*
+import java.time.format.DateTimeFormatter
+import java.util.concurrent.Executors
+import org.json.JSONObject
+
+object Watch {
+    const val JOB=17011
+    const val QUICK=17012
+    const val NEWS=17013
+    const val PLAN=17014
+    const val OPEN="cn.qdiihelp.mobile.NAV"
+    private const val channel="official"
+    private const val live="watch"
+    val main=Handler(Looper.getMainLooper())
+    val io=Executors.newSingleThreadExecutor()
+    val network=Executors.newFixedThreadPool(3)
+    val zone=ZoneId.of("Asia/Shanghai")
+    fun now()=ZonedDateTime.now(zone)
+    fun minute()=now().let{it.hour*60+it.minute}
+    fun clock()=now().format(DateTimeFormatter.ofPattern("MM-dd HH:mm"))
+    fun settings(c:Context)=c.getSharedPreferences("nav",Context.MODE_PRIVATE)
+    fun enabled(c:Context)=settings(c).getBoolean("enabled",false)
+    fun manager(c:Context)=c.getSystemService(NotificationManager::class.java)
+    fun allowed(c:Context)=manager(c).areNotificationsEnabled() && manager(c).getNotificationChannel(channel)?.importance!=NotificationManager.IMPORTANCE_NONE
+    var listener:((JSONObject)->Unit)?=null
+    @Volatile var fast=false
+    @Volatile var foreground=false
+    @Volatile var current:Poll?=null
+    fun channels(c:Context){
+        manager(c).createNotificationChannel(NotificationChannel(channel,"正式净值更新",NotificationManager.IMPORTANCE_DEFAULT))
+        manager(c).createNotificationChannel(NotificationChannel(live,"快速监测状态",NotificationManager.IMPORTANCE_LOW))
+    }
+    fun configure(c:Context,on:Boolean){
+        val scheduler=c.getSystemService(JobScheduler::class.java)
+        if(!on){
+            current?.cancel()
+            scheduler.cancel(JOB)
+            c.stopService(Intent(c,FastWatch::class.java))
+            manager(c).cancel(NEWS)
+            manager(c).cancel(PLAN)
+            settings(c).edit().clear().apply()
+        }else{
+            channels(c)
+            if(scheduler.getPendingJob(JOB)==null){
+                val job=JobInfo.Builder(JOB,ComponentName(c,NavJob::class.java))
+                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).setPeriodic(900000L).build()
+                check(scheduler.schedule(job)==JobScheduler.RESULT_SUCCESS)
+            }
+            settings(c).edit().putBoolean("enabled",true).apply()
+        }
+    }
+    fun slot()=now().toLocalDate().toString()+if(minute()>=1020)"pm" else "am"
+    fun shouldRun(c:Context):Boolean{
+        val m=minute()
+        return enabled(c)&&allowed(c)&&!foreground&&current==null&&(m in 480..539||m>=1020)&&
+            settings(c).getString("finished",null)!=slot()
+    }
+    fun next(c:Context):String{
+        if(!enabled(c))return "未开启自动检查"
+        if(!allowed(c))return "未获通知权限"
+        val m=minute()
+        val done=settings(c).getString("finished",null)==slot()
+        if(m<480)return "夜间暂停，08:00 后补查"
+        if(m<1020&&(m>=540||done))return "17:00 后检查待公布基金"
+        if(done)return "本轮已结束，次日 08:00 后补查"
+        val delay=when{!fast->15;m<1140->10;m<1350->3;else->5}
+        return "当前检查间隔约 "+delay+" 分钟，按基金公布时间调整"
+    }
+    fun open(c:Context,news:Boolean)=PendingIntent.getActivity(c,if(news)1 else 0,
+        Intent(c,MainActivity::class.java).setAction(if(news)OPEN else Intent.ACTION_MAIN)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    fun running(c:Context,message:String):Notification{
+        val stop=PendingIntent.getService(c,2,Intent(c,FastWatch::class.java).setAction("stop"),PendingIntent.FLAG_IMMUTABLE)
+        return Notification.Builder(c,live).setSmallIcon(android.R.drawable.stat_notify_sync)
+            .setContentTitle("QdiiHelp · 快速监测").setContentText(message).setOngoing(true).setOnlyAlertOnce(true)
+            .setContentIntent(open(c,false)).addAction(Notification.Action.Builder(null,"停止监测",stop).build()).build()
+    }
+    fun report(c:Context,r:JSONObject){
+        val count=r.getJSONArray("changes").length()
+        val left=r.getInt("remaining")
+        val text=clock()+"  检查 "+r.getInt("checked")+" 只，失败 "+r.getInt("failed")+" 只，待公布 "+left+" 只"
+        val prefs=settings(c)
+        val save=prefs.edit().putString("last",text)
+        if(r.getBoolean("stopped")||minute()<540&&r.getInt("failed")==0)save.putString("finished",slot())
+        save.apply()
+        if(!allowed(c)||!enabled(c))return
+        val today=now().toLocalDate().toString()
+        val plans=r.optInt("duePlans")
+        if(plans>0&&minute() in 480..539&&prefs.getBoolean("plans",false)&&prefs.getString("planDay",null)!=today){
+            manager(c).notify(PLAN,Notification.Builder(c,channel).setSmallIcon(android.R.drawable.ic_menu_today)
+                .setContentTitle("今天有 "+plans+" 只基金计划定投").setContentText("以实际扣款为准，请在电脑端核对")
+                .setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true).setContentIntent(open(c,false)).build())
+            prefs.edit().putString("planDay",today).apply()
+        }
+        if(count==0)return
+        val amount=if(prefs.getBoolean("amount",false))r.optString("amountText","") else ""
+        val title=if(left==0)"本轮已全部公布 · 新增 "+count+" 只" else count.toString()+" 只基金正式净值已更新"
+        val body=amount.ifBlank{"点按查看更新明细"}+" · 待公布 "+left+" 只"
+        manager(c).notify(NEWS,Notification.Builder(c,channel).setSmallIcon(android.R.drawable.stat_notify_more)
+            .setVisibility(Notification.VISIBILITY_PRIVATE).setContentTitle(title).setContentText(body)
+            .setAutoCancel(true).setContentIntent(open(c,true)).build())
+    }
+}
+
+// The same engine as the dashboard, without pairing data or a WebDAV request.
+// Only official NAV endpoints may be contacted from a scheduled job.
+class Poll(val context:Context,private val quick:Boolean,val complete:(Boolean)->Unit){
+    private var web:WebView?=null
+    @Volatile private var done=false
+    private val timeout=Runnable{
+        Watch.settings(context).edit().putString("last",Watch.clock()+"  检查超时，稍后重试").apply()
+        finish(false)
+    }
+    private val held=Watch.settings(context).getBoolean("held",false)
+    private val slot=Watch.slot()
+    fun start(){
+        Watch.current=this
+        Watch.main.postDelayed(timeout,95000L)
+        Watch.io.execute{
+            try{
+                val vault=Vault(context)
+                val local=try{vault.read("state")}finally{vault.close()}
+                if(local==null){Watch.main.post{finish(true)};return@execute}
+                val script=context.assets.open("engine.js").bufferedReader().use{it.readText()}
+                Watch.main.post{
+                    if(done)return@post
+                    try{
+                        web=WebView(context).apply{
+                            webViewClient=object:WebViewClient(){
+                                override fun onRenderProcessGone(view:WebView,detail:RenderProcessGoneDetail):Boolean{
+                                    finish(false);return true
+                                }
+                            }
+                            settings.javaScriptEnabled=true
+                            settings.allowFileAccess=false;settings.allowContentAccess=false;settings.blockNetworkLoads=true
+                            addJavascriptInterface(Bridge(local),"Native")
+                            loadDataWithBaseURL("https://qdii.invalid/","<meta charset=utf-8><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none';script-src 'unsafe-inline'\"><script>"+script+"</script>","text/html","UTF-8",null)
+                        }
+                    }catch(e:Exception){finish(false)}
+                }
+            }catch(e:Exception){Watch.main.post{finish(false)}}
+        }
+    }
+    fun cancel(){finish(false)}
+    private fun finish(end:Boolean){
+        if(done)return
+        done=true
+        Watch.main.removeCallbacks(timeout)
+        web?.destroy();web=null
+        if(Watch.current===this)Watch.current=null
+        complete(end)
+    }
+    private inner class Bridge(val data:String){
+        @JavascriptInterface fun mode()=JSONObject().put("quick",quick).put("heldOnly",held).toString()
+        @JavascriptInterface fun local()=data
+        @JavascriptInterface fun remote()="null"
+        @JavascriptInterface fun refresh()=false
+        @JavascriptInterface fun request(id:Int,address:String,method:String){
+            Watch.network.execute{
+                if(done)return@execute
+                val (code,body)=runCatching{
+                    val u=java.net.URL(address)
+                    require(method=="GET"&&u.host in setOf("api.fund.eastmoney.com","fundmobapi.eastmoney.com","qt.gtimg.cn"))
+                    quote(address,method)
+                }.getOrDefault(0 to "")
+                val js="reply("+id+","+code+","+JSONObject.quote(body)+")"
+                Watch.main.post{if(!done)web?.evaluateJavascript(js,null)}
+            }
+        }
+        @JavascriptInterface fun fail(msg:String){Watch.main.post{if(!done)Watch.settings(context).edit().putString("last",Watch.clock()+"  计算失败，请手动刷新").apply();finish(false)}}
+        @JavascriptInterface fun finish(result:String,state:String){
+            Watch.io.execute{
+                try{
+                    val panel=JSONObject(result)
+                    val report=panel.getJSONObject("report")
+                    val c=context
+                    if(done||Watch.slot()!=slot||Watch.foreground||!Watch.enabled(c)){
+                        Watch.main.post{finish(false)};return@execute
+                    }
+                    val vault=Vault(c)
+                    try{
+                        if(report.getInt("checked")>0){
+                            val fields=mutableListOf("state" to state,"panel" to result)
+                            if(report.getJSONArray("changes").length()>0)fields.add("bulletin" to report.toString())
+                            if(done||Watch.foreground||vault.read("state")!=data){Watch.main.post{finish(false)};return@execute}
+                            vault.store(*fields.toTypedArray())
+                        }
+                    }finally{vault.close()}
+                    Watch.main.post{
+                        if(!done){
+                            runCatching{Watch.report(c,report)}
+                            if(report.getInt("checked")>0)Watch.listener?.invoke(panel)
+                            finish(report.getBoolean("stopped"))
+                        }
+                    }
+                }catch(e:Exception){Watch.main.post{finish(false)}}
+            }
+        }
+    }
+}
+
+class NavJob:JobService(){
+    private var poll:Poll?=null
+    override fun onStartJob(params:JobParameters):Boolean{
+        if(Watch.fast||!Watch.shouldRun(this))return false
+        poll=Poll(applicationContext,false){if(poll!=null){poll=null;jobFinished(params,false)}}
+        poll!!.start()
+        return true
+    }
+    override fun onStopJob(params:JobParameters):Boolean{
+        val old=poll;poll=null;old?.cancel()
+        return false
+    }
+}
+
+class FastWatch:Service(){
+    private var poll:Poll?=null
+    private var start=0L
+    private val tick=Runnable{runCheck()}
+    override fun onBind(intent:Intent?)=null
+    override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int{
+        if(intent?.action=="stop"){stopSelf();return START_NOT_STICKY}
+        if(!Watch.fast){
+            try{startForeground(Watch.QUICK,Watch.running(this,"正在核对待公布基金"))}
+            catch(e:Exception){stopSelf();return START_NOT_STICKY}
+            Watch.fast=true
+            start=SystemClock.elapsedRealtime()
+            runCheck()
+        }
+        return START_NOT_STICKY
+    }
+    private fun runCheck(){
+        val m=Watch.minute()
+        if(m<1020||SystemClock.elapsedRealtime()-start>=5*3600000L||!Watch.enabled(this)||!Watch.allowed(this)||
+           Watch.settings(this).getString("finished",null)==Watch.slot()){stopSelf();return}
+        if(!Watch.shouldRun(this)){Watch.main.postDelayed(tick,30000);return}
+        poll=Poll(applicationContext,true){end->
+            poll=null
+            if(Watch.fast){
+                if(end)stopSelf() else{
+                    val minutes=when{m<1140->10;m<1350->3;else->5}
+                    val remain=(1440-Watch.minute())*60000L
+                    Watch.manager(this).notify(Watch.QUICK,Watch.running(this,"约 "+minutes+" 分钟后复查未公布基金"))
+                    Watch.main.postDelayed(tick,minOf(remain,minutes*60000L))
+                }
+            }
+        }
+        poll!!.start()
+    }
+    override fun onTimeout(startId:Int,fgsType:Int){stopSelf()}
+    override fun onDestroy(){
+        Watch.fast=false
+        Watch.main.removeCallbacks(tick)
+        poll?.cancel();poll=null
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        super.onDestroy()
+    }
+}

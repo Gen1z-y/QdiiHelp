@@ -1,0 +1,128 @@
+import {createFundRefresh} from '../lib/fund-refresh.mjs';
+import {mobileData,mergeMobile} from '../lib/mobile-data.mjs';
+import {navs,fundProfile} from '../lib/provider.mjs';
+import {withNavBatch} from '../lib/nav-source.mjs';
+
+import {monitor,schedule} from './monitor.mjs';
+import {chinaDate} from '../lib/model.mjs';
+import {navEstimate} from '../lib/nav-observation.mjs';
+import {navSeries,portfolioSummary} from '../lib/portfolio.mjs';
+import {incomeGroup,incomeGroups,incomeRow,incomeSnapshot} from '../lib/tray-income.mjs';
+import {navPeriodLabel,forecastInputs} from '../public/forecast-details.js';
+
+function fundDetails(data,engine,panel){
+ const now=new Date(),today=chinaDate(now),results=[];
+ const income=new Set(panel.items.map(item=>item.code));
+ const funds=engine.snapshotViews('auto',true).map(({view})=>{
+  const tracking=schedule(data,view,now);
+  // A US closure must not show a fictitious pending NAV on the phone.
+  const closed=view.plan?.indexMarketClosed&&!view.record?.actual&&tracking.day&&tracking.day<view.date;
+  if(closed){
+   const date=tracking.day,record=data.records[view.code+':'+date]??{};
+   view={...view,date,plan:null,record:{...record,actual:record.actual??data.history[view.code]?.find(n=>n.date===date)}};
+  }
+  const {code,name,date,bond}=view;
+  const estimate=navEstimate(view),input=forecastInputs(view),actual=view.record?.actual;
+  const interval=!Number.isFinite(actual?.dailyReturn)&&Number.isFinite(actual?.intervalReturn);
+  const from=actual?.returnFrom??actual?.previousDate,to=actual?.returnTo??actual?.date??date;
+  const stats=data.comparison?.[code];
+  const fund={code,name,date,group:incomeGroup(view),waiting:tracking.pending,hasPlan:!!data.portfolioEntries[code]?.plans?.length,type:bond?'bond':view.index||view.indexQuote?'index':'stock',
+   estimate:estimate.return,period:navPeriodLabel(estimate,date),actual:actual?.dailyReturn??actual?.intervalReturn,
+   published:interval&&from&&from!==to?from+' → '+to:to,
+   coverage:input?.model?.coverage,holdingsDate:input?.holdingsDate,pairedCount:stats?.pairedCount,mae:stats?.mae,
+   holdings:(view.latestHoldings??data.holdingsSnapshots?.[code])?.rows?.filter(r=>r.weight>0).map(({secid,code,name,weight})=>({secid,code,name,weight})),
+   income:income.has(code),error:view.error};
+  const position=data.portfolioEntries[code];
+  if(position){
+   const records=Object.fromEntries(Object.entries(data.records).filter(([k])=>k.startsWith(code+':')));
+   const series=navSeries(data.history[code],view,Object.values(records),today);
+   const item=panel.items.find(r=>r.code===code);
+   if(item){
+    if(closed)Object.assign(item,incomeRow({item:{code,name,date,estimate:null,actual:null},view,position,series,records,today,allowEstimate:false}));
+    item.waiting=fund.waiting;
+   }
+   const {investment:ledger,result}=engine.portfolioMetrics(view,position,series,records,now,today);
+   results.push({...result,incomeGroup:incomeGroup(view)});
+   fund.position={...result,nav:series[0]?.value,investment:ledger};
+  }
+  return fund;
+ });
+ Object.assign(panel,incomeSnapshot(panel.items));
+ const groups=incomeGroups(results).map(({name,group})=>({name,...portfolioSummary(group)})).filter(g=>g.count);
+ return {layout:2,funds,portfolio:{...portfolioSummary(results),groups},hasCatalog:!!data.allCodes};
+}
+
+export async function calculate(local,remote,refresh,progress=()=>{},options=null){
+ const data=mergeMobile(local,remote);
+ if(!data)throw Error('还没有持仓数据，请先在电脑上传并配对');
+ if(data.allCodes)data.watchlist=data.allCodes;
+ data.monitor=Object.fromEntries(data.watchlist.filter(c=>local?.monitor?.[c]).map(c=>[c,local.monitor[c]]));
+ const attempts=[],failures=new Map();
+ const history=code=>({rows:data.history[code]??[]});
+ const engine=createFundRefresh({
+  store:{data,deferSave(){}},inflight:new Map(),
+  fundRecords:code=>Object.fromEntries(Object.entries(data.records).filter(([key])=>key.startsWith(code+':'))),
+  refreshTasks:{list:()=>[{items:attempts}]},
+  savedHistory:history,decorate:view=>({...view}),
+  startHistorySync(){},startFxDisplay(){},savedDisplayFx:()=>null,fxDisplayTasks:new Set(),
+  async profileFor(code){
+   if(!data.profiles[code]?.profile)data.profiles[code]={profile:await fundProfile(code)};
+   return data.profiles[code].profile;
+  },
+  async navs(code){
+   let fresh;
+   try{
+    fresh=await navs(code,true);
+    if(fresh[0].date<data.history[code][0]?.date)throw Error('净值源落后于缓存');
+    failures.delete(code);
+   }catch(e){
+    failures.set(code,e.message);
+    throw e;
+   }
+   const rows=new Map(data.history[code].map(row=>[row.date,row]));
+   for(const row of fresh){
+    const prev=rows.get(row.date);
+    if(prev?.value===row.value){
+     row.cumulativeNav??=prev.cumulativeNav;
+     row.distribution||=prev.distribution;
+     row.adjustment||=prev.adjustment;
+    }
+    rows.set(row.date,row);
+   }
+   data.history[code]=[...rows.values()].sort((a,b)=>b.date.localeCompare(a.date));
+   return fresh;
+  }
+ });
+ if(refresh){
+  const run=await withNavBatch(()=>engine.listImpl('auto',p=>progress(p.completed,p.total)));
+  for(const item of run.items){
+   if(failures.has(item.code))item.error=failures.get(item.code);
+   attempts.push(item);
+  }
+  if(attempts.some(item=>!item.error))data.pricedAt=new Date().toISOString();
+ }
+ let report;
+ if(options){
+  const held=new Set((await engine.trayFunds(true)).items.map(i=>i.code));
+  const views=engine.snapshotViews('auto',true).map(({view})=>({...view,held:held.has(view.code)}));
+  report=await monitor(data,views,options,c=>navs(c,true));
+ }
+ const panel=await engine.trayFunds(true);
+ const details=fundDetails(data,engine,panel);
+ for(const row of panel.items){
+  const item=attempts.find(i=>i.code===row.code);
+  row.error=item?.error??null;
+  row.note=row.error||row.incomeNote||row.estimateNote||item?.modelError||'';
+ }
+ if(report){
+  report.duePlans=details.funds.filter(f=>f.position?.investment.entries.some(e=>e.date===chinaDate()&&e.status==='waiting')).length;
+ }
+ if(report?.changes.length){
+  const amounts=report.changes.map(c=>panel.items.find(r=>r.code===c.code&&r.actualTo===c.date)?.actualIncome).filter(Number.isFinite);
+  if(amounts.length)report.amountText=amounts.length+' 只已确认收益 '+amounts.reduce((a,b)=>a+b,0).toFixed(2)+' 元';
+ }
+ const result={report,...panel,...details,samePortfolio:local?.revision===data.revision&&!!local?.allCodes===!!data.allCodes,exportedAt:data.exportedAt,pricedAt:data.pricedAt,
+  count:attempts.length,failed:attempts.filter(i=>i.error).length};
+ const state=await mobileData(data,c=>data.history[c]);
+ return {result,state:{...state,monitor:data.monitor,revision:data.revision,exportedAt:data.exportedAt,pricedAt:data.pricedAt}};
+}

@@ -1,0 +1,30 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';script-src 'unsafe-inline';style-src 'unsafe-inline'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>/* STYLE */</style></head>
+<body>
+<header><button id="back">‹ 返回</button><h1 id="title">基金对比</h1><button id="reset">清空</button></header>
+<main>
+<p id="legacy" hidden>当前是旧版持仓快照。请在新版电脑端上传，获取完整自选和对比数据。</p>
+<div id="portfolio" hidden></div>
+<div id="compare" hidden>
+<section>
+<input type="search" autocomplete="off" id="search" placeholder="搜索基金名称或代码" aria-label="搜索基金">
+<div class="bar"><span id="count" role="status"></span><button id="toggle">收起列表</button></div>
+<div id="picker"></div><div id="chosen"></div>
+</section>
+<div id="results" hidden>
+<section>
+<div class="bar"><h2>收益走势</h2><button id="refresh">更新历史数据</button></div>
+<div id="ranges"></div>
+<div class="bar"><select id="mode" aria-label="图表指标"><option value="cumulative">累计涨跌幅</option><option value="daily">单日涨跌幅</option></select><b id="date"></b></div>
+<p id="message" role="status"></p>
+<div id="chart"></div>
+<input id="slider" type="range" min="0" value="0" aria-label="查看历史日期">
+<div id="legend"></div>
+<div id="summary"></div>
+<p>按共同净值日期对比，累计涨跌从首日 0% 起算。拖动曲线或滑条查看各日数值。</p>
+</section>
+<section id="metrics"></section><section id="holdings"></section>
+</div></div>
+</main><script>/* SCRIPT */</script></body></html>
