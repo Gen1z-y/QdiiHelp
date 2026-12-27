@@ -66,6 +66,7 @@ test('持仓独立保存、重载、旧页面保护、跨站保护和清除',asy
   assert.equal('actualIncome' in originalTray.items[0],false);
   const panel=await requestJson('/api/tray/funds?income=1');
   assert.equal('history' in panel,false);
+  assert.deepEqual(await requestJson('/api/tray/funds?income=1&watch=1'),{...panel,watchItems:[]});
   assert.equal('difference' in panel.items[0],false);
   assert.equal(panel.total.date,panel.items[0].date);
   assert.equal(panel.total.actual.value,panel.items[0].actualIncome);
@@ -89,6 +90,9 @@ test('持仓独立保存、重载、旧页面保护、跨站保护和清除',asy
   assert.equal((await api()).summary.count,0);
   const empty=await requestJson('/api/tray/funds?income=1');
   assert.deepEqual(empty.items,[]);
+  const {watchItems,...withoutHoldings}=await requestJson('/api/tray/funds?income=1&watch=1');
+  assert.deepEqual(withoutHoldings,empty);
+  assert.deepEqual(watchItems.map(f=>f.code),[code]);
   assert.deepEqual(empty.breakdown,[]);
   assert.equal(empty.total.date,null);
   assert.deepEqual(empty.total.actual,{count:0,value:null});

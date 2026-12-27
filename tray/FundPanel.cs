@@ -39,6 +39,7 @@ internal sealed class FundPanel : Form
     double reveal, slideFrom;
     bool outsideClickQueued;
     FundPanelItem[] items = new FundPanelItem[0];
+    FundPanelItem[] watchItems = new FundPanelItem[0];
     IncomeGroup[] breakdown = new IncomeGroup[0];
     bool hasSnapshot;
 
@@ -178,6 +179,7 @@ internal sealed class FundPanel : Form
     public void SetFunds(FundPanelSnapshot next)
     {
         items = next.items;
+        watchItems = next.watchItems ?? new FundPanelItem[0];
         total = next.total;
         breakdown = next.breakdown ?? new IncomeGroup[0];
         hasSnapshot = true;
@@ -327,17 +329,25 @@ internal sealed class FundPanel : Form
         bool showTotal = total != null && items.Length > 0;
         table.RowStyles.Clear();
         int summaryRows = showTotal ? 1 + breakdown.Length : 0;
-        int fullRows = 1 + Math.Max(1, items.Length);
-        table.RowCount = fullRows + summaryRows;
+        bool hasWatch = watchItems.Length > 0;
+        bool watchOnly = hasWatch && items.Length == 0;
+        int divider = hasWatch && !watchOnly ? 1 + summaryRows + items.Length : -1;
+        int fullRows = 1 + Math.Max(1, items.Length + watchItems.Length);
+        int compactRows = summaryRows + (divider >= 0 ? 1 : 0);
+        table.RowCount = fullRows + compactRows;
         for (int r = 0; r < table.RowCount; r++)
         {
-            bool summary = r > 0 && r <= summaryRows;
+            bool summary = (r > 0 && r <= summaryRows) || r == divider;
             table.RowStyles.Add(new RowStyle(SizeType.Absolute, summary ? SummaryHeight : RowHeight));
         }
-        table.Height = RowHeight * fullRows + SummaryHeight * summaryRows;
-        AddCell(0, 0, "基金  /  净值日", Muted);
-        AddCell(1, 0, "预估收益 (元)", Muted);
-        AddCell(2, 0, "正式收益 (元)", Muted);
+        table.Height = RowHeight * fullRows + SummaryHeight * compactRows;
+        if (watchOnly) AddWatchHeader(0);
+        else
+        {
+            AddCell(0, 0, "基金  /  净值日", Muted);
+            AddCell(1, 0, "预估收益 (元)", Muted);
+            AddCell(2, 0, "正式收益 (元)", Muted);
+        }
         int row = 1;
         if (showTotal)
         {
@@ -360,43 +370,21 @@ internal sealed class FundPanel : Form
                 string tip = group.name + " · 预估计入 " + group.estimate.count + " 只，正式计入 " + group.actual.count + " 只";
                 if (group.pending > 0) tip += "，待公布 " + group.pending + " 只";
                 string actual = !group.actual.value.HasValue && group.pending > 0 ? "待公布" : Money(group.actual.value);
-                var name = AddCell(0, row, group.name, Accent, tip);
+                var groupColor = group.name == "美股" ? ColorTranslator.FromHtml("#587dc6") :
+                    group.name == "债基" ? ColorTranslator.FromHtml("#519477") : Accent;
+                var name = AddCell(0, row, group.name, groupColor, tip);
                 name.Padding = new Padding(24, 0, 12, 0);
                 var estimateCell = AddCell(1, row, Money(group.estimate.value), IncomeColor(group.estimate.value), tip);
                 var actualCell = AddCell(2, row, actual, IncomeColor(group.actual.value), tip);
-                name.BackColor = estimateCell.BackColor = actualCell.BackColor = Color.FromArgb(241, 249, 248);
+                name.BackColor = estimateCell.BackColor = actualCell.BackColor = group.name == "美股" ?
+                    ColorTranslator.FromHtml("#eef4ff") : group.name == "债基" ?
+                    ColorTranslator.FromHtml("#eef8f2") : Color.FromArgb(241, 249, 248);
                 row++;
             }
         }
-        foreach (var item in items)
-        {
-            string name = String.IsNullOrWhiteSpace(item.name) ? item.code : item.name;
-            string date = item.date == null ? "" : item.date;
-            string note = item.incomeNote;
-            string why = note == "未录入" ? "请在网页的「持仓收益」中录入金额和收益。" :
-                note == "录入前" ? "该区间早于当前持仓基准，不倒推收益。" :
-                note == "需校准" ? "净值修订、分红或折算，请校准持仓。" : note;
-            var nameCell = AddCell(0, row, name, Ink, name + " · " + item.code + "\n净值日 " + date + "\n" + why,
-                item.code + "  ·  " + date);
-            // Match the card background and accent in public/style.css.
-            if (item.fundType == "index")
-            {
-                nameCell.BackColor = ColorTranslator.FromHtml("#eef4ff");
-                nameCell.TypeAccent = ColorTranslator.FromHtml("#587dc6");
-            }
-            else if (item.fundType == "bond")
-            {
-                nameCell.BackColor = ColorTranslator.FromHtml("#eef8f2");
-                nameCell.TypeAccent = ColorTranslator.FromHtml("#519477");
-            }
-            string estimateTip = Period(item.estimateFrom, item.estimateTo);
-            if (!String.IsNullOrEmpty(item.estimateNote))
-                estimateTip = String.IsNullOrEmpty(estimateTip) ? item.estimateNote : estimateTip + "\n" + item.estimateNote;
-            AddIncome(1, row, item.estimateIncome, item.estimate, item.estimateClosed ? "休市" : "—", estimateTip, note);
-            AddIncome(2, row, item.actualIncome, item.actual, item.actualTo == null ? "待公布" : "—",
-                Period(item.actualFrom, item.actualTo), note);
-            row++;
-        }
+        foreach (var item in items) AddFund(item, row++, false);
+        if (divider >= 0) AddWatchHeader(row++);
+        foreach (var item in watchItems) AddFund(item, row++, true);
         if (row == 1)
         {
             var empty = AddCell(0, 1, hasSnapshot ? "暂无基金" : "正在读取基金…", Muted);
@@ -406,6 +394,61 @@ internal sealed class FundPanel : Form
         scroll.ResumeLayout();
         scroll.AutoScrollPosition = Point.Empty;
         if (Visible && reveal > 0) ApplyBounds();
+    }
+
+    void AddWatchHeader(int row)
+    {
+        string hint = "未持仓基金仅显示涨跌幅，不计入收益合计";
+        var cells = new[] {
+            AddCell(0, row, "未持仓 · " + watchItems.Length + " 只", Accent, hint),
+            AddCell(1, row, "预估涨跌幅", Muted, hint),
+            AddCell(2, row, "正式涨跌幅", Muted, hint)
+        };
+        foreach (var cell in cells) cell.BackColor = Color.FromArgb(238, 244, 248);
+        cells[0].Tag = true;
+        cells[0].Font = returnFont;
+    }
+
+    void AddFund(FundPanelItem item, int row, bool watch)
+    {
+        string name = String.IsNullOrWhiteSpace(item.name) ? item.code : item.name;
+        string date = item.date == null ? "" : item.date;
+        string note = watch ? "未持仓，仅显示涨跌幅，不计入收益合计" : item.incomeNote;
+        string why = note == "未录入" ? "请在网页的「持仓收益」中录入金额和收益。" :
+            note == "录入前" ? "该区间早于当前持仓基准，不倒推收益。" :
+            note == "需校准" ? "净值修订、分红或折算，请校准持仓。" : note;
+        var nameCell = AddCell(0, row, name, Ink, name + " · " + item.code + "\n净值日 " + date + "\n" + why,
+            item.code + "  ·  " + date);
+        // Match the card background and accent in public/style.css.
+        if (item.fundType == "index")
+        {
+            nameCell.BackColor = ColorTranslator.FromHtml("#eef4ff");
+            nameCell.TypeAccent = ColorTranslator.FromHtml("#587dc6");
+        }
+        else if (item.fundType == "bond")
+        {
+            nameCell.BackColor = ColorTranslator.FromHtml("#eef8f2");
+            nameCell.TypeAccent = ColorTranslator.FromHtml("#519477");
+        }
+        else if (item.fundType == "stock")
+        {
+            nameCell.BackColor = Color.White;
+            nameCell.TypeAccent = ColorTranslator.FromHtml("#b4a3ce");
+        }
+        string estimateTip = Period(item.estimateFrom, item.estimateTo);
+        if (!String.IsNullOrEmpty(item.estimateNote))
+            estimateTip = String.IsNullOrEmpty(estimateTip) ? item.estimateNote : estimateTip + "\n" + item.estimateNote;
+        if (watch)
+        {
+            string label = item.estimateLabel ?? "";
+            AddIncome(1, row, null, item.estimate, item.estimateClosed ? "休市" : "—", estimateTip, label);
+            AddIncome(2, row, null, item.actual, item.actualTo == null ? "待公布" : "—",
+                Period(item.actualFrom, item.actualTo), "");
+            return;
+        }
+        AddIncome(1, row, item.estimateIncome, item.estimate, item.estimateClosed ? "休市" : "—", estimateTip, note);
+        AddIncome(2, row, item.actualIncome, item.actual, item.actualTo == null ? "待公布" : "—",
+            Period(item.actualFrom, item.actualTo), note);
     }
 
     static Color IncomeColor(double? value)
@@ -535,6 +578,7 @@ internal sealed class FundPanel : Form
 internal sealed class FundPanelSnapshot
 {
     public FundPanelItem[] items { get; set; }
+    public FundPanelItem[] watchItems { get; set; }
     public IncomeSummary total { get; set; }
     public IncomeGroup[] breakdown { get; set; }
 }

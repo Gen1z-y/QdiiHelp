@@ -68,6 +68,13 @@ test('托盘持续汇总同日曲线预估并保留行情时间，换日后不�
   assert.equal(dayPanel.items[0].estimateIncome,-0.4);
   assert.deepEqual(dayPanel.total.estimate,{count:2,value:1.1});
   assert.deepEqual(dayPanel.breakdown,[{name:'债基',estimate:dayPanel.total.estimate,actual:dayPanel.total.actual,pending:2}]);
+  const {watchItems,...incomeOnly}=await (await fetchLocally(url+'?income=1&watch=1')).json();
+  assert.deepEqual(incomeOnly,dayPanel);
+  // A watch group with an actual position stays held. An unconfirmed plan stays below.
+  assert.deepEqual(watchItems.map(f=>[f.code,f.fundType,f.estimate,f.actual]),[
+   ['111111','bond',.00044,.001],['333333','bond',.0007,.001]
+  ]);
+  assert.ok(watchItems.every(f=>!('actualIncome' in f)&&!('estimateIncome' in f)&&!('position' in f)));
   const holdings=await (await fetchLocally(url.replace('/tray/funds','/portfolio'))).json();
   assert.equal(holdings.items[3].result.pending.amount,1.5);
   assert.equal(holdings.items[3].result.pending.label,'预估');

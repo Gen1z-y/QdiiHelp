@@ -524,7 +524,7 @@ async function handleRequest(req,res){
       };
       if(stream)return await streamFunds(res,operation);return send(res,200,await operation(()=>{}));
     }
-    if(url.pathname==='/api/tray/funds'&&req.method==='GET')return send(res,200,await trayFunds(url.searchParams.get('income')==='1'));
+    if(url.pathname==='/api/tray/funds'&&req.method==='GET')return send(res,200,await trayFunds(url.searchParams.get('income')==='1',url.searchParams.get('watch')==='1'));
     if(url.pathname==='/api/funds' && req.method==='GET'){const group=url.searchParams.get('group');if(group&&!['held','watch','bond'].includes(group))return send(res,400,{error:'无效的基金分组'});const date=url.searchParams.get('date')||'auto',target=date==='auto'?'auto':checkDate(date);if(url.searchParams.get('cached')==='1')return send(res,200,await snapshot(target));if(url.searchParams.get('stream')==='1')return await streamFunds(res,progress=>startRefresh({date:target,group,source:'page'},progress).promise,await snapshot(target));return send(res,200,await startRefresh({date:target,group,source:'page'}).promise);}
     if(url.pathname==='/api/recalculate' && req.method==='POST'){
       if(holdingsSyncTask)throw new Error('正在更新基金持仓，请等待完成');
