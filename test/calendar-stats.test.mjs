@@ -23,8 +23,9 @@ test('exchange holidays differ, makeup weekends stay closed, uncovered calendars
  assert.equal(quoteDateMatches('2026-09-30','2026-10-07','CN'),true);
  assert.equal(quoteDateMatches('2026-09-29','2026-10-07','CN'),false);
  assert.equal(quoteDateMatches('2026-09-30','2026-10-02','HK'),false);
- assert.equal(session('2027-10-01','CN').known,false);
- assert.equal(quoteDateMatches('2027-09-30','2027-10-01','CN'),false);
+ assert.equal(session('2027-10-01','CN').closed,true);
+ assert.equal(session('2029-10-01','CN').known,false);
+ assert.equal(quoteDateMatches('2029-09-30','2029-10-01','CN'),false);
  assert.equal(session('2026-10-01','KR').known,false);
  assert.equal(session('2026-09-22','JP').closed,true);
  assert.equal(session('2027-01-18','US').closed,true);

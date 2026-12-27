@@ -15,7 +15,7 @@ test('bond holidays and weekends use published dates; open and unknown days reta
  assert.equal(bondObservation('2026-10-05','2026-10-02').date,'2026-10-02','accept NAV actually published during closure');
  assert.match(dateStatus({bond:true,domesticClosure:bondObservation('2026-10-05','2026-10-05').closure}),/已获取新净值/);
  assert.deepEqual(bondObservation('2026-10-08','2026-09-30'),{date:'2026-10-08',closure:null});
- assert.equal(bondObservation('2027-10-05','2027-09-30').closure,null,'unknown calendar must not invent a holiday');
+ assert.equal(bondObservation('2029-10-05','2029-09-30').closure,null,'unknown calendar must not invent a holiday');
  assert.equal(bondObservation('2026-10-05',null).date,'2026-09-30');
  assert.match(dateStatus({bond:true,date:'2026-10-05',domesticClosure:bondObservation('2026-10-05','2026-09-30').closure},{automatic:false}),/手选日期/);
 });

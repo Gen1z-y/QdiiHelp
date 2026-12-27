@@ -11,7 +11,7 @@ export function holdingsRows(funds,report){
  const results=new Map((report?.items??[]).map(row=>[row.code,row]));
  return funds.filter(fund=>!isUsIndexFund(fund)).map(fund=>{
   const {code,name}=fund;
-  if((fund.index||fund.indexQuote)&&(!fund.bond||/联接/.test(name)))return {code,name,status:'index',count:0};
+  if(code!=='008163'&&(fund.index||fund.indexQuote)&&(!fund.bond||/联接/.test(name)))return {code,name,status:'index',count:0};
   const result=results.get(code);
   if(result)return {...result,name};
   const holdings=fund.bond?fund.bondHoldings:fund.latestHoldings;
@@ -42,7 +42,14 @@ export function holdingChanges(previous,current){
 export function holdingsComparison(row,expanded=false){
  if(row.status==='failed'||row.status==='unsupported')return '';
  const changes=holdingChanges(row.previousHoldings,row.holdings);
+ if(changes&&row.holdings?.targetCode){
+  const direct=holdingChanges(row.previousHoldings?.direct,row.holdings.direct);
+  for(const r of changes)r.name='ETF · '+r.name;
+  if(direct)changes.push(...direct.map(r=>({...r,name:'直接持股 · '+r.name})));
+  else if(!changes.length&&row.holdings.direct)return '<small class="muted">首次取得直接持股明细</small>';
+ }
  if(changes===null)return '<small class="muted">'+(row.previousDate?'未保存旧明细，后续同步可对比':'首次同步，已建立持仓基线')+'</small>';
+ if(!changes.length&&row.holdings?.direct?.asOf!==row.previousHoldings?.direct?.asOf)return '<small class="muted">直接持股披露日期更新</small>';
  if(!changes.length)return '<small class="muted">'+(row.previousDate!==row.date?'持仓截至日更新，占比未变':'持仓未变')+'</small>';
  if(!expanded)return '<button type="button" data-action="view" class="holdingsChangesButton" data-holdings-changes="'+esc(row.code)+'" aria-haspopup="dialog" aria-controls="holdingsChangesDialog">持仓变化 · '+changes.length+' 项</button>';
  const labels={added:'新出现',removed:'不再披露',increased:'占比增加',decreased:'占比减少',unknown:'占比待确认'};
@@ -69,8 +76,9 @@ export function holdingsResultRow(row,report,unread=false){
  const note=notes.length?'<details class="holdingsResultNote"><summary>详情</summary><p>'+notes.map(esc).join('<br>')+'</p></details>':'';
  const source=row.date&&['updated','unchanged'].includes(row.status)?'<button type="button" data-action="view" class="holdingsSourceButton" data-holdings-changes="'+esc(row.code)+'" aria-haspopup="dialog" aria-controls="holdingsChangesDialog">公告原文 ↗</button>':'';
  const sync=row.status==='index'?'':'<button type="button" class="syncTag" data-sync-one="'+esc(row.code)+'" aria-label="单独同步 '+esc(row.name)+'">同步</button>';
+ const scope=row.code==='008163'?'<small>目标 ETF 515450 · 按 ETF 净值占比</small>':'';
  const comparison=['updated','unchanged'].includes(row.status)?holdingsComparison(row):'';
- return '<tr data-holdings-row="'+esc(row.code)+'"><td><span class="holdingsFundName">'+esc(row.name)+(unread?'<span class="dot holdingsDot" role="img" aria-label="持仓有更新，移入此行标为已读" title="本次持仓有更新"></span>':'')+'</span>'+sync+'<small>'+esc(row.code)+'</small></td><td>'+esc(row.date??row.previousDate??'—')+'<small class="holdingsDateNote">'+esc(holdingsDateNote(row))+'</small></td><td>'+row.count+'</td><td>'+holdingsBars(rows)+'</td><td><div class="holdingsResultActions"><strong class="holdingsResultLabel">'+labels[row.status]+'</strong>'+comparison+source+(row.status==='failed'||row.status==='unsupported'?'<small class="error">'+esc(row.message)+'</small>':note)+'</div></td></tr>';
+ return '<tr data-holdings-row="'+esc(row.code)+'"><td><span class="holdingsFundName">'+esc(row.name)+(unread?'<span class="dot holdingsDot" role="img" aria-label="持仓有更新，移入此行标为已读" title="本次持仓有更新"></span>':'')+'</span>'+sync+'<small>'+esc(row.code)+'</small></td><td>'+esc(row.date??row.previousDate??'—')+'<small class="holdingsDateNote">'+esc(holdingsDateNote(row))+'</small></td><td>'+row.count+'</td><td>'+scope+holdingsBars(rows)+'</td><td><div class="holdingsResultActions"><strong class="holdingsResultLabel">'+labels[row.status]+'</strong>'+comparison+source+(row.status==='failed'||row.status==='unsupported'?'<small class="error">'+esc(row.message)+'</small>':note)+'</div></td></tr>';
 }
 function holdingsDateNote(row){
  if(row.status==='failed')return row.date||row.previousDate?'同步失败，保留原持仓':'';

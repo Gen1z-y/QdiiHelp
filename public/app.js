@@ -1,9 +1,9 @@
 import {bondReferenceState} from './bond-reference-display.js?v=20261223-bond-day';
 import {requestJson,readLines,mountOperations,refreshSummary,refreshFailureNotice,confirmFundAction} from './request.js?v=20261221-refresh';
-import {reliability,reliabilityPanel,bondErrorPanel} from './forecast-details.js?v=20261214-bond-fit';
-import {pageRows,pagination,holdingsRows,holdingsResultRow,holdingsReadState,holdingsComparison,holdingsAnnouncementLinks,holdingsDateSummary,holdingsUpdatedFunds} from './holdings-ui.js?v=20261222-bond-type';
+import {reliability,reliabilityPanel,bondErrorPanel} from './forecast-details.js?v=20261227-cn-etf';
+import {pageRows,pagination,holdingsRows,holdingsResultRow,holdingsReadState,holdingsComparison,holdingsAnnouncementLinks,holdingsDateSummary,holdingsUpdatedFunds} from './holdings-ui.js?v=20261227-cn-etf';
 import {forecastChart,detailHistoryChart} from './forecast-chart.js?v=20261022-period';
-import {forecastInputs,fundFxImpact,accuracyPanel,contributionPanel,indexContributionRows,quoteStatusBadge,dateStatus,navPeriodLabel,estimateLabel,intervalNote,observationPanel} from './forecast-details.js?v=20261214-bond-fit';
+import {forecastInputs,fundFxImpact,accuracyPanel,contributionPanel,indexContributionRows,quoteStatusBadge,dateStatus,navPeriodLabel,estimateLabel,intervalNote,observationPanel} from './forecast-details.js?v=20261227-cn-etf';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num=(v,d=4)=>Number.isFinite(v)?v.toFixed(d):'—';
@@ -201,6 +201,7 @@ function cardState(f,reference){
   return f.record.actual.returnSource?'涨跌幅已补全 · '+f.record.actual.returnSource:'正式净值已公布';
  }
  if(f.navEstimate?.status==='closed')return '';
+ if(f.navEstimate?.intraday)return '盘中参考 · 刷新后更新';
  if(f.navEstimate?.partial)return '阶段预估 · 行情截至 '+(f.navEstimate.asOf??'待更新');
  if(f.navEstimate?.referenceOnly)return '区间参考 · 等待正式基准或估值安排确认';
  if(Number.isFinite(f.navEstimate?.return))return '预估已保存 · 等待公布';
@@ -489,6 +490,7 @@ function renderDetail(f) {
    
    return;
   }
+  if(f.code==='008163'){renderFeederDetail(f,el);return;}
   if(f.indexQuote||f.navEstimate?.status==='closed'){renderIndexDetail(f);return;}
   const calc=forecastInputs(f),m=calc?.model,rows=calc?.rows??f.latestHoldings?.rows??[];
   const fxTile=valuationFxTile(f);
@@ -503,6 +505,36 @@ function renderDetail(f) {
   $('#closeDetail').onclick=()=>{selected=null;$('#detailDialog').close();};
  
   
+}
+function renderFeederDetail(f,el){
+ const p=forecastInputs(f),q=p?.etf,h=f.latestHoldings;
+ const source=q?.source==='IOPV'?'参考净值（IOPV）':q?.source==='场内价格'?'场内价格（有折溢价偏差）':'正式净值';
+ const ret=q?(q.current+q.cash)/q.previous-1:null;
+ const overview=`<div class="detailsummary">
+  <div class="tile"><small>${esc(estimateLabel(f))}</small><strong class="${color(f.navEstimate?.return)}">${pct(f.navEstimate?.return)}</strong>${calibrationBadge(f,f.navEstimate?.return)}</div>
+  <div class="tile"><small>目标 ETF 515450 · 涨跌</small><strong class="${color(ret)}">${pct(ret)}</strong><small>${q?esc(source+' '+(q.time??q.date)):'等待当日行情'}</small></div>
+  ${officialReturnTile(f)}
+  <div class="tile"><small>最新公布 · ${esc(f.latestNav?.date??'—')}</small><strong>${num(f.latestNav?.value)}</strong></div></div>
+  <p>按南方红利低波 50 ETF（515450）的当日涨跌 × 95% 预估。盘中随刷新更新，收盘后封存。费用、仓位和跟踪偏差会影响结果。</p>
+  ${p?.fundCash>0?'<p>本次除息每份 '+num(p.fundCash)+' 元，预估涨跌含分红，单位净值扣减分红。</p>':''}
+  ${q&&p.fundCash==null?'<p class="note">联接基金分红信息未核实，仅展示预估涨跌。</p>':''}
+  ${f.modelError&&!f.record?.actual?'<p class="note">'+esc(f.modelError)+'</p>':''}`;
+ function table(snapshot,title){
+  const rows=snapshot?.rows?.filter(r=>r.weight>0)??[];
+  if(!rows.length)return '<p>'+title+' · 暂无明细，请在“基金持仓”中同步。</p>';
+  return '<h3>'+title+'</h3><p class="muted">截至 '+esc(snapshot.asOf)+' · '+rows.length+' 项正权重持股，合计 '+num(rows.reduce((n,r)=>n+r.weight,0),2)+'% · 仅展示已获取披露</p>'+
+   '<div class="tablewrap"><table><thead><tr><th>股票</th><th>代码</th><th>占各自净值</th></tr></thead><tbody>'+
+   rows.map(r=>'<tr><td>'+esc(r.name)+'</td><td>'+esc(r.code)+'</td><td>'+num(r.weight,2)+'%</td></tr>').join('')+'</tbody></table></div>';
+ }
+ const holdings='<p>联接基金主要持有目标 ETF，也会直接持股。下列两表各按自身基金净值计算，不能直接相加。</p>'+
+  table(h?.targetCode==='515450'?h:null,'515450 · 目标 ETF 持股')+table(h?.direct,'008163 · 联接基金直接持股');
+ el.innerHTML=`<div class="dialoghead"><div><h2>${esc(f.name)}</h2><small>008163 · 净值日期 ${esc(f.date)}</small></div><button data-action="neutral" id="closeDetail">关闭</button></div>${detailTabs([
+  {id:'overview',label:'概览',html:overview+observationPanel(f)},
+  {id:'chart',label:'涨跌历史',html:detailHistoryPanel(f)},
+  {id:'contrib',label:'基金持仓',html:holdings},
+  {id:'accuracy',label:'准确性',html:accuracyContent(f)}
+ ])}`;
+ $('#closeDetail').onclick=()=>{selected=null;$('#detailDialog').close();};
 }
 function bondClassPanel(f){
  const c=f.bondClass;
@@ -603,13 +635,14 @@ let announcementRequest=0;
 async function openHoldingsChanges(row){
  const dialog=$('#holdingsChangesDialog'),request=++announcementRequest;
  $('#holdingsChangesTitle').textContent='持仓变化 · '+row.name;
- $('#holdingsChangesMeta').textContent=row.code+' · '+holdingsDateSummary(row);
+ const sourceCode=row.holdings?.targetCode??row.code;
+ $('#holdingsChangesMeta').textContent=(sourceCode===row.code?row.code:row.code+' · 目标 ETF '+sourceCode)+' · '+holdingsDateSummary(row);
  $('#holdingsChangesBody').innerHTML=holdingsComparison(row,true);
- $('#holdingsAnnouncementList').href='https://fundf10.eastmoney.com/jjgg_'+encodeURIComponent(row.code)+'_3.html';
+ $('#holdingsAnnouncementList').href='https://fundf10.eastmoney.com/jjgg_'+encodeURIComponent(sourceCode)+'_3.html';
  const sources=$('#holdingsAnnouncementSources');sources.textContent='正在查找对应披露期的公告原文…';
  if(!dialog.open)dialog.showModal();
  try{
-  const params=new URLSearchParams({code:row.code,date:row.date});if(row.previousDate)params.set('previousDate',row.previousDate);
+  const params=new URLSearchParams({code:sourceCode,date:row.date});if(row.previousDate)params.set('previousDate',row.previousDate);
   const data=await api('/api/holdings/announcements?'+params);
   if(request===announcementRequest&&dialog.open)sources.innerHTML=holdingsAnnouncementLinks(data,row);
  }catch(error){

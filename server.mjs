@@ -20,7 +20,7 @@ import {reconstructForecast} from './lib/forecast-backfill.mjs';
 import {globalMarkets} from './lib/global-markets.mjs';
 import {configureQuoteCache,configureDatabaseQuoteCache} from './lib/quote-cache.mjs';
 import {classifyBond} from './lib/bond-classification.mjs';
-import {syncHoldings,stockHoldingsReport,syncComparison,skipIndexHoldings} from './lib/holdings-sync.mjs';
+import {syncHoldings,syncFeeder,stockHoldingsReport,syncComparison,skipIndexHoldings} from './lib/holdings-sync.mjs';
 import {holdingsAnnouncements} from './lib/holdings-announcements.mjs';
 import {bondObservation} from './lib/bond-date.mjs';
 import {captureEvidence,evidenceStats} from './lib/model-evidence.mjs';
@@ -445,9 +445,10 @@ async function handleRequest(req,res){
       const previous=profile?.bond?store.data.bondHoldingsSnapshots?.[code]:(storedHolding&&(!viewHolding||storedHolding.asOf>=viewHolding.asOf)?storedHolding:viewHolding);
       let sync;
       if(!profile)sync={code,name,status:'failed',previousDate:previous?.asOf??null,date:null,count:0,message:'未能获取基金资料'};
-      else if(skipIndexHoldings(profile))sync={code,name,status:'unsupported',previousDate:null,date:null,count:0,message:'指数及ETF联接基金无披露持仓可同步'};
+      else if(skipIndexHoldings(profile,code))sync={code,name,status:'unsupported',previousDate:null,date:null,count:0,message:'指数及ETF联接基金无披露持仓可同步'};
       else try{
-        if(profile.bond){
+        if(code==='008163')sync=await syncFeeder(store,name,previous,holdings,stage);
+        else if(profile.bond){
           stage('获取披露债券持仓');
           const latest=await bondHoldings(code,{force:true});
           if(!/^\d{4}-\d{2}-\d{2}$/.test(latest.asOf)||!latest.rows?.length)throw new Error('未获取到有效披露债券持仓');

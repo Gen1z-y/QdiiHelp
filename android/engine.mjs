@@ -70,6 +70,8 @@ export async function calculate(local,remote,refresh,progress=()=>{},options=nul
    return data.profiles[code].profile;
   },
   async navs(code){
+   // 非自选的目标 ETF 只提供行情，不写入自选基金的历史缓存。
+   if(!data.watchlist.includes(code))return navs(code,true);
    let fresh;
    try{
     fresh=await navs(code,true);
