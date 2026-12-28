@@ -1,4 +1,7 @@
 import test from 'node:test';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import * as ui from '../public/holdings-ui.js';
 import assert from 'node:assert/strict';
 import {holdingSlices,holdingsBars,pageRows,holdingChanges,holdingsComparison,holdingsReadState,holdingsRows,holdingsResultRow,holdingsAnnouncementLinks,holdingsDateSummary,holdingsUpdatedFunds} from '../public/holdings-ui.js';
 import {contributionPanel} from '../public/forecast-details.js';
@@ -139,4 +142,21 @@ test('基金持仓忽略美股指数及其旧同步记录，保留主动美股�
   assert.deepEqual(holdingsRows(funds.slice(0,4),saved),[]);
  }
  assert.equal(funds.length,7);
+});
+
+test('基金列表始终显示，搜索结果保留同步和分页操作',()=>{
+ const source=fs.readFileSync(new URL('../public/app.js',import.meta.url),'utf8');
+ const output={},search={},items=[{code:'029712',name:'联接A',index:true,holdingsTargetCode:'515480'},{code:'111111',name:'普通基金'}];
+ const ctx=vm.createContext({...ui,items,holdingsReport:null,holdingsPage:1,holdingsQuery:'',holdingsUpdatedOnly:false,
+  holdingsRead:holdingsReadState({}),esc:String,$:id=>id==='#holdingsSyncResult'?output:search});
+ vm.runInContext(source.slice(source.indexOf('function fundMatches('),source.indexOf('let sortMode=')),ctx);
+ vm.runInContext(source.slice(source.indexOf('function showHoldingsSync('),source.indexOf('function readHoldingsRow(')),ctx);
+ ctx.showHoldingsSync(null);
+ assert.doesNotMatch(output.innerHTML,/<details[^>]*>[\s\S]*<table/);
+ assert.match(output.innerHTML,/data-holdings-row="111111"/);
+ ctx.holdingsQuery='029712';
+ ctx.showHoldingsSync(null);
+ assert.doesNotMatch(output.innerHTML,/data-holdings-row="111111"/);
+ assert.match(output.innerHTML,/data-sync-one="029712"/);
+ assert.match(output.innerHTML,/data-page-scope="holdings"/);
 });

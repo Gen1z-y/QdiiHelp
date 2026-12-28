@@ -1,9 +1,9 @@
 import {bondReferenceState} from './bond-reference-display.js?v=20261223-bond-day';
 import {requestJson,readLines,mountOperations,refreshSummary,refreshFailureNotice,confirmFundAction} from './request.js?v=20261221-refresh';
-import {reliability,reliabilityPanel,bondErrorPanel} from './forecast-details.js?v=20261227-cn-etf';
-import {pageRows,pagination,holdingsRows,holdingsResultRow,holdingsReadState,holdingsComparison,holdingsAnnouncementLinks,holdingsDateSummary,holdingsUpdatedFunds} from './holdings-ui.js?v=20261227-cn-etf';
+import {reliability,reliabilityPanel,bondErrorPanel} from './forecast-details.js?v=20261228-etf';
+import {feederTarget,pageRows,pagination,holdingsRows,holdingsResultRow,holdingsReadState,holdingsComparison,holdingsAnnouncementLinks,holdingsDateSummary,holdingsUpdatedFunds} from './holdings-ui.js?v=20261228-holdings';
 import {forecastChart,detailHistoryChart} from './forecast-chart.js?v=20261022-period';
-import {forecastInputs,fundFxImpact,accuracyPanel,contributionPanel,indexContributionRows,quoteStatusBadge,dateStatus,navPeriodLabel,estimateLabel,intervalNote,observationPanel} from './forecast-details.js?v=20261227-cn-etf';
+import {forecastInputs,fundFxImpact,accuracyPanel,contributionPanel,indexContributionRows,quoteStatusBadge,dateStatus,navPeriodLabel,estimateLabel,intervalNote,observationPanel} from './forecast-details.js?v=20261228-etf';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num=(v,d=4)=>Number.isFinite(v)?v.toFixed(d):'—';
@@ -327,7 +327,7 @@ function accuracyContent(f){
  const stats=Object.values(f.bondComparison??{});
  const error=value=>Number.isFinite(value)?(value*100).toFixed(4):'—';
  const intraday=f.bond?'<section><h3>债基盘中对照</h3><p class="muted">各时段取首组同次刷新的原曲线和指数参考，净值公布后核对。分期限曲线另与原曲线比较。误差单位为百分点。</p>'+(stats.some(row=>row.observed)?'<div class="tablewrap"><table><thead><tr><th>时段</th><th>曲线可用</th><th>指数可用</th><th>已核对</th><th>曲线平均误差</th><th>指数平均误差</th><th>曲线 / 指数 P90误差</th></tr></thead><tbody>'+stats.map(row=>'<tr><td>'+esc(row.label)+'</td><td>'+row.curveDays+'/'+row.observed+'</td><td>'+row.baselineDays+'/'+row.observed+'</td><td>'+row.pairs+'</td><td>'+error(row.curve?.mae)+'</td><td>'+error(row.baseline?.mae)+'</td><td>'+error(row.curve?.p90)+' / '+error(row.baseline?.p90)+'</td></tr>').join('')+'</tbody></table></div>':'<p class="muted">暂无盘中刷新记录。</p>')+'</section>':'';
- return (f.bondCheckpointStats?checkpointPanel(f):'')+intraday+closeTrialPanel(f)+reliabilityPanel(f)+accuracyPanel(f.stats);
+ return (f.bondCheckpointStats?checkpointPanel(f):'')+intraday+closeTrialPanel(f)+reliabilityPanel(f)+accuracyPanel(f.stats,feederTarget(f));
 }
 
 function render() {
@@ -361,7 +361,7 @@ function renderComparison(){
   const holdings=new Map();
   for(const f of funds)for(const h of f.latestHoldings?.rows??[]){const key=h.secid??h.code;const entry=holdings.get(key)??{name:h.name,code:h.code,weights:{}};entry.weights[f.code]=h.weight;holdings.set(key,entry);}
   const shared=[...holdings.values()].filter(h=>Object.keys(h.weights).length>=2);
-  el.innerHTML=`<h2>基金对比 · ${esc('自动日期（各基金以卡片为准）')}</h2><p class="muted">先看日期：只有算的是同一段时间，涨跌才适合直接比较。对比记录少时不排名。</p><div class="tablewrap"><table><thead><tr><th>指标</th>${funds.map(f=>`<th>${esc(f.name)}<br>${f.code}</th>`).join('')}</tr></thead><tbody>${metrics.map(([label,fn])=>`<tr><td>${label}</td>${funds.map(f=>`<td>${esc(fn(f))}</td>`).join('')}</tr>`).join('')}</tbody></table></div><h3>共同重仓股 · ${shared.length} 只</h3><p class="muted">基于各基金最新披露的持仓，不代表全部资产重合程度。</p><div class="tablewrap"><table><thead><tr><th>股票</th>${funds.map(f=>`<th>${f.code} 净资产占比</th>`).join('')}</tr></thead><tbody>${shared.map(h=>`<tr><td>${esc(h.name)} (${esc(h.code)})</td>${funds.map(f=>`<td>${h.weights[f.code]===undefined?'未在披露列表中':num(h.weights[f.code],2)+'%'}</td>`).join('')}</tr>`).join('')||'<tr><td colspan="5">未发现共同披露持仓。</td></tr>'}</tbody></table></div>`;
+  el.innerHTML=`<h2>基金对比 · ${esc('自动日期（各基金以卡片为准）')}</h2><p class="muted">先看日期：只有算的是同一段时间，涨跌才适合直接比较。对比记录少时不排名。</p><div class="tablewrap"><table><thead><tr><th>指标</th>${funds.map(f=>`<th>${esc(f.name)}<br>${f.code}</th>`).join('')}</tr></thead><tbody>${metrics.map(([label,fn])=>`<tr><td>${label}</td>${funds.map(f=>`<td>${esc(fn(f))}</td>`).join('')}</tr>`).join('')}</tbody></table></div><h3>共同重仓股 · ${shared.length} 只</h3><p class="muted">基于各基金最新披露的持仓，不代表全部资产重合程度。</p><div class="tablewrap"><table><thead><tr><th>股票</th>${funds.map(f=>`<th>${esc(f.code)}${feederTarget(f)?'（ETF '+esc(feederTarget(f))+'）':''} 净资产占比</th>`).join('')}</tr></thead><tbody>${shared.map(h=>`<tr><td>${esc(h.name)} (${esc(h.code)})</td>${funds.map(f=>`<td>${h.weights[f.code]===undefined?'未在披露列表中':num(h.weights[f.code],2)+'%'}</td>`).join('')}</tr>`).join('')||'<tr><td colspan="5">未发现共同披露持仓。</td></tr>'}</tbody></table></div>`;
 }
 $('#detail').addEventListener('click',e=>{
  const tab=e.target.closest('[data-dtab]');
@@ -490,7 +490,7 @@ function renderDetail(f) {
    
    return;
   }
-  if(f.code==='008163'){renderFeederDetail(f,el);return;}
+  if(feederTarget(f)){renderFeederDetail(f,el);return;}
   if(f.indexQuote||f.navEstimate?.status==='closed'){renderIndexDetail(f);return;}
   const calc=forecastInputs(f),m=calc?.model,rows=calc?.rows??f.latestHoldings?.rows??[];
   const fxTile=valuationFxTile(f);
@@ -507,28 +507,29 @@ function renderDetail(f) {
   
 }
 function renderFeederDetail(f,el){
- const p=forecastInputs(f),q=p?.etf,h=f.latestHoldings;
+ const target=feederTarget(f);
+ const p=forecastInputs(f),q=p?.etf,h=f.latestHoldings?.targetCode===target?f.latestHoldings:null;
  const source=q?.source==='IOPV'?'参考净值（IOPV）':q?.source==='场内价格'?'场内价格（有折溢价偏差）':'正式净值';
  const ret=q?(q.current+q.cash)/q.previous-1:null;
  const overview=`<div class="detailsummary">
   <div class="tile"><small>${esc(estimateLabel(f))}</small><strong class="${color(f.navEstimate?.return)}">${pct(f.navEstimate?.return)}</strong>${calibrationBadge(f,f.navEstimate?.return)}</div>
-  <div class="tile"><small>目标 ETF 515450 · 涨跌</small><strong class="${color(ret)}">${pct(ret)}</strong><small>${q?esc(source+' '+(q.time??q.date)):'等待当日行情'}</small></div>
+  <div class="tile"><small>目标 ETF ${esc(target)} · 涨跌</small><strong class="${color(ret)}">${pct(ret)}</strong><small>${q?esc(source+' '+(q.time??q.date)):'等待当日行情'}</small></div>
   ${officialReturnTile(f)}
   <div class="tile"><small>最新公布 · ${esc(f.latestNav?.date??'—')}</small><strong>${num(f.latestNav?.value)}</strong></div></div>
-  <p>按南方红利低波 50 ETF（515450）的当日涨跌 × 95% 预估。盘中随刷新更新，收盘后封存。费用、仓位和跟踪偏差会影响结果。</p>
+  <p>按目标 ETF（${esc(target)}）的当日涨跌 × 95% 预估。盘中随刷新更新，收盘后封存。费用、仓位和跟踪偏差会影响结果。</p>
   ${p?.fundCash>0?'<p>本次除息每份 '+num(p.fundCash)+' 元，预估涨跌含分红，单位净值扣减分红。</p>':''}
   ${q&&p.fundCash==null?'<p class="note">联接基金分红信息未核实，仅展示预估涨跌。</p>':''}
   ${f.modelError&&!f.record?.actual?'<p class="note">'+esc(f.modelError)+'</p>':''}`;
  function table(snapshot,title){
   const rows=snapshot?.rows?.filter(r=>r.weight>0)??[];
-  if(!rows.length)return '<p>'+title+' · 暂无明细，请在“基金持仓”中同步。</p>';
+  if(!rows.length)return '<p>'+title+(h?' · 暂无可用披露。':' · 暂无明细，请在“基金持仓”中同步。')+'</p>';
   return '<h3>'+title+'</h3><p class="muted">截至 '+esc(snapshot.asOf)+' · '+rows.length+' 项正权重持股，合计 '+num(rows.reduce((n,r)=>n+r.weight,0),2)+'% · 仅展示已获取披露</p>'+
    '<div class="tablewrap"><table><thead><tr><th>股票</th><th>代码</th><th>占各自净值</th></tr></thead><tbody>'+
    rows.map(r=>'<tr><td>'+esc(r.name)+'</td><td>'+esc(r.code)+'</td><td>'+num(r.weight,2)+'%</td></tr>').join('')+'</tbody></table></div>';
  }
- const holdings='<p>联接基金主要持有目标 ETF，也会直接持股。下列两表各按自身基金净值计算，不能直接相加。</p>'+
-  table(h?.targetCode==='515450'?h:null,'515450 · 目标 ETF 持股')+table(h?.direct,'008163 · 联接基金直接持股');
- el.innerHTML=`<div class="dialoghead"><div><h2>${esc(f.name)}</h2><small>008163 · 净值日期 ${esc(f.date)}</small></div><button data-action="neutral" id="closeDetail">关闭</button></div>${detailTabs([
+ const holdings='<p>联接基金主要持有目标 ETF。目标 ETF 持股和联接基金直接持股按各自净值计算，占比不能相加。</p>'+
+  table(h,esc(target)+' · 目标 ETF 持股')+table(h?.direct,esc(f.code)+' · 联接基金直接持股');
+ el.innerHTML=`<div class="dialoghead"><div><h2>${esc(f.name)}</h2><small>${esc(f.code)} · 净值日期 ${esc(f.date)}</small></div><button data-action="neutral" id="closeDetail">关闭</button></div>${detailTabs([
   {id:'overview',label:'概览',html:overview+observationPanel(f)},
   {id:'chart',label:'涨跌历史',html:detailHistoryPanel(f)},
   {id:'contrib',label:'基金持仓',html:holdings},
@@ -599,7 +600,7 @@ function showHoldingsSync(report){
  const page=pageRows(filtered,holdingsPage);holdingsPage=page.page;$('#holdingsSearch').hidden=false;
  const statuses=[['updated','更新'],['unchanged','无变化'],['failed','失败'],['unsupported','不适用'],['pending','尚未同步'],['index','无需同步']];
  const summary=statuses.map(([status,label])=>[label,rows.filter(r=>r.status===status).length]).filter(([,count])=>count).map(([label,count])=>label+' '+count).join(' · ');
- $('#holdingsSyncResult').innerHTML=`<p class="holdingsSyncSummary"><span>${esc(summary)}</span>${report?.serverTime?`<time>${esc(time(report.serverTime))}</time>`:''}</p>${holdingsUpdatedFunds(rows,holdingsUpdatedOnly)}<details class="holdingsResults" open><summary>基金列表 · ${visible.length} 只${q?`（匹配 ${filtered.length} 只）`:''}</summary><div class="tablewrap"><table class="holdingsSyncTable"><thead><tr><th>基金</th><th>持仓截至日</th><th>持仓数</th><th>最新持仓构成</th><th>同步状态</th></tr></thead><tbody>${page.rows.map(r=>holdingsResultRow(r,report,holdingsRead.unseen(r,report))).join('')||'<tr><td colspan="5">未找到基金</td></tr>'}</tbody></table></div>${pagination(page,'holdings')}<p class="holdingsFootnote">占比为基金净资产比例；“其他”为图中未列部分。</p></details>`;
+ $('#holdingsSyncResult').innerHTML=`<p class="holdingsSyncSummary"><span>${esc(summary)}${q?` · 匹配 ${filtered.length} 只`:''}</span>${report?.serverTime?`<time>${esc(time(report.serverTime))}</time>`:''}</p>${holdingsUpdatedFunds(rows,holdingsUpdatedOnly)}<div class="tablewrap"><table class="holdingsSyncTable"><thead><tr><th>基金</th><th>持仓截至日</th><th>持仓数</th><th>最新持仓构成</th><th>同步状态</th></tr></thead><tbody>${page.rows.map(r=>holdingsResultRow(r,report,holdingsRead.unseen(r,report))).join('')||'<tr><td colspan="5">未找到基金</td></tr>'}</tbody></table></div>${pagination(page,'holdings')}<p class="holdingsFootnote">占比为基金净资产比例；“其他”为图中未列部分。</p>`;
 }
 function readHoldingsRow(e){
  const row=e.target.closest('[data-holdings-row]');if(!row||row.contains(e.relatedTarget))return;

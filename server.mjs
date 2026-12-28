@@ -20,7 +20,7 @@ import {reconstructForecast} from './lib/forecast-backfill.mjs';
 import {globalMarkets} from './lib/global-markets.mjs';
 import {configureQuoteCache,configureDatabaseQuoteCache} from './lib/quote-cache.mjs';
 import {classifyBond} from './lib/bond-classification.mjs';
-import {syncHoldings,syncFeeder,stockHoldingsReport,syncComparison,skipIndexHoldings} from './lib/holdings-sync.mjs';
+import {syncHoldings,syncFeeder,holdingsTargetCode,stockHoldingsReport,syncComparison,skipIndexHoldings} from './lib/holdings-sync.mjs';
 import {holdingsAnnouncements} from './lib/holdings-announcements.mjs';
 import {bondObservation} from './lib/bond-date.mjs';
 import {captureEvidence,evidenceStats} from './lib/model-evidence.mjs';
@@ -135,7 +135,11 @@ function startFxDisplay(date){
 }
 function decorate(view,history,target,classificationDate=target){
  const ownRecords=fundRecords(view.code);
+ const targetCode=holdingsTargetCode(view.code);
+ const snapshot=store.data.holdingsSnapshots?.[view.code];
+ if(targetCode&&snapshot?.targetCode===targetCode)view={...view,latestHoldings:snapshot};
  const item={...publicView(view),latestNav:stampLatestNav(view.code,view.latestNav),group:store.data.fundGroups?.[view.code]??'watch',lastSync:store.data.lastHoldingsSync?.items?.find(r=>r.code===view.code)?.status??null,stats:stats(view.code,history.rows,target),history:{count:history.totalCount??history.rows.length,fetchedAt:history.fetchedAt,source:history.source,stale:!!history.stale,error:history.error},bondReference:null};
+ if(targetCode)item.holdingsTargetCode=targetCode;
  if(view.bond){
   item.bondClass=classifyBond(view.name,store.data.bondHoldingsSnapshots?.[view.code]??view.bondHoldings,classificationDate);
   Object.assign(item,bondDisplayValues(view,target,ownRecords));
@@ -447,7 +451,7 @@ async function handleRequest(req,res){
       if(!profile)sync={code,name,status:'failed',previousDate:previous?.asOf??null,date:null,count:0,message:'未能获取基金资料'};
       else if(skipIndexHoldings(profile,code))sync={code,name,status:'unsupported',previousDate:null,date:null,count:0,message:'指数及ETF联接基金无披露持仓可同步'};
       else try{
-        if(code==='008163')sync=await syncFeeder(store,name,previous,holdings,stage);
+        if(holdingsTargetCode(code))sync=await syncFeeder(store,code,name,previous,holdings,stage);
         else if(profile.bond){
           stage('获取披露债券持仓');
           const latest=await bondHoldings(code,{force:true});

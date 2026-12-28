@@ -78,13 +78,40 @@ test('安卓休市补查只查净值，计入对应的正式收益，旧电脑�
   const {state}=await calculate(null,structuredClone(remote),false);
   const out=await calculate(state,null,false,()=>{},{});
   assert.equal(out.result.report.changes.length,1);
-  assert.equal(out.result.items[0].date,'2026-12-24');
-  assert.equal(out.result.items[0].actualIncome,10);
-  assert.equal(out.result.funds[0].waiting,false);
+  assert.equal(out.result.items[0].date,'2026-12-25');
+  assert.equal(out.result.items[0].estimateClosed,true);
+  assert.equal(out.result.items[0].actualIncome,null);
+  assert.equal(out.result.funds[0].waiting,true);
+  assert.equal(out.result.report.remaining,0);
   assert.match(out.result.report.amountText,/10.00/);
   assert.ok(urls.length>0&&urls.every(u=>u.includes('/lsjz')));
   const synced=await calculate(out.state,{...remote,revision:3},false);
   assert.equal(synced.state.history[c][0].date,'2026-12-24');
   assert.equal(synced.state.monitor[c].notified,'2026-12-24');
  }finally{global.Date=Real;global.fetch=fetch;}
+});
+
+test('手机首页与托盘采用同一净值日，美股休市且未持仓债基使用同日曲线、零涨跌和缓存标记',async()=>{
+ const Real=Date;
+ global.Date=class extends Real{constructor(...a){super(...(a.length?a:['2026-12-28T10:30:00+08:00']))}static now(){return +new this()}};
+ try{
+  const day='2026-12-28',base=row('2026-12-25'),prev=row('2026-12-24');
+  const codes=[us.code,'007740','001299'];
+  const data={watchlist:codes,profiles:{},lastView:{},records:{},portfolioEntries:{[us.code]:{...prev,amount:1000,cost:1000,profit:0}}};
+  for(const code of codes){
+   const isUs=code===us.code,date=isUs?prev.date:day,key=code+':'+date;
+   const profile={code,name:isUs?us.name:'模拟债券A',bond:!isUs,index:isUs};
+   data.profiles[code]={profile};
+   data.lastView[key]={...profile,date,base,latestNav:isUs?prev:base,stale:code==='001299'};
+   data.records[key]=isUs?{actual:prev}:{bondCurve:{date:day,time:'10:00',baseDate:base.date,return:code==='007740'?0:.0001}};
+  }
+  const remote={...await mobileData(data,c=>c===us.code?[prev]:[base,prev],()=>({})),revision:1};
+  const {result}=await calculate(null,remote,false);
+  assert.deepEqual(result.funds.map(f=>[f.date,f.estimate,f.waiting]),[['2026-12-25',null,true],[day,0,true],[day,.0001,true]]);
+  assert.equal(result.items[0].estimateClosed,true);
+  assert.equal(result.funds[2].estimateLabel,'缓存');
+  assert.match(result.funds[1].estimateNote,/10:00/);
+  assert.equal(result.total.estimate.count,0);
+  assert.equal(result.breakdown[0].pending,1);
+ }finally{global.Date=Real;}
 });

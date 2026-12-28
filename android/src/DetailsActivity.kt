@@ -39,7 +39,6 @@ class DetailsActivity: Activity(){
     }
     override fun onCreate(state:Bundle?){
         super.onCreate(state)
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         window.decorView.systemUiVisibility=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
         vault=Vault(this)
         val html=assets.open("details.html").bufferedReader().use{it.readText()}

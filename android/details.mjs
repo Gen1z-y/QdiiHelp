@@ -75,7 +75,7 @@ function portfolio(){
 function metrics(funds){
  const head=funds.map(f=>'<span class="'+f.type+'">'+esc(f.name)+'</span><br>'+f.code);
  const rows=[
-  ['预估涨跌',f=>pct(f.estimate)],['净值日期',f=>esc(f.date)],['预估日期范围',f=>esc(f.period)],
+  ['预估涨跌',f=>f.estimateClosed?'休市':pct(f.estimate)],['净值日期',f=>esc(f.date)],['预估日期范围',f=>esc(f.period)],
   ['公布涨跌',f=>pct(f.actual)],['公布比较区间',f=>esc(f.published)],
   ['估算资产占比',f=>f.type==='bond'?'不适用（指数拟合）':weight(f.coverage)],['估算持仓日期',f=>esc(f.holdingsDate)],
   ['已对比次数',f=>esc(f.pairedCount)],['近 30 次平均相差（百分点）',f=>num(f.mae)]

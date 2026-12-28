@@ -70,7 +70,8 @@ test('目标 ETF 持仓失败保留原明细，联接基金单独变动也标明
  assert.equal(failed.items[0].status,'failed');
  assert.equal(failed.items[0].holdings.direct.rows[0].weight,.13);
 });
-test('安卓只自选 008163 时可读取 515450 行情，目标 ETF 不加入自选或持仓',async()=>{
+for(const [fundCode,target] of [['008163','515450'],['029712','515480']])test('安卓刷新 '+fundCode+' 只取对应 ETF '+target+' 行情，缓存重开保留盘中预估',async()=>{
+ const code=fundCode,profile=code==='008163'?fund:{code,name:'南方中证红利低波动100ETF发起联接A',index:true};
  const {calculate}=await import('../android/engine.mjs');
  const {mobileData}=await import('../lib/mobile-data.mjs');
  const Original=Date,real=globalThis.fetch;
@@ -79,21 +80,78 @@ test('安卓只自选 008163 时可读取 515450 行情，目标 ETF 不加入�
   static now(){return +now;}
  };
  const quote=Array(85).fill('');
- Object.assign(quote,{2:'515450',3:'1.533',4:'1.521',30:'20261225101400',77:'0.13',78:'1.5310'});
+ Object.assign(quote,{2:target,3:'1.533',4:'1.521',30:'20261225101400',77:'0.13',78:'1.5310'});
  globalThis.fetch=async input=>{
   const url=String(input);
   if(url.includes('/lsjz'))return Response.json({Data:{LSJZList:[
-   {FSRQ:base.date,DWJZ:url.includes('515450')?'1.5194':String(base.value),JZZZL:'0'},
+   {FSRQ:base.date,DWJZ:url.includes(target)?'1.5194':String(base.value),JZZZL:'0'},
    {FSRQ:'2026-12-23',DWJZ:'1',JZZZL:'0'}]}});
-  if(url.includes('q=sh515450'))return new Response('v_sh515450="'+quote.join('~')+'";');
+  if(url.includes('q=sh'+target))return new Response('v_sh'+target+'="'+quote.join('~')+'";');
   if(url.includes('fhsp_'))return new Response('<tr><td>2026年</td><td>2026-11-09</td><td>2026-11-10</td><td>每10份派现金0.2500元</td></tr>');
   return new Response('',{status:404});
  };
  try{
-  const cloud=await mobileData({watchlist:[code],profiles:{[code]:{profile:fund}},portfolioEntries:{[code]:{...base,amount:10000}}},()=>[base]);
+  const cloud=await mobileData({watchlist:[code],profiles:{[code]:{profile}},portfolioEntries:{[code]:{...base,amount:10000}}},()=>[base]);
   const {result,state}=await calculate(null,{...cloud,revision:1},true);
   assert.equal(result.funds[0].estimate,.95*(1.531/1.5194-1),result.items[0]?.note);
+  const cached=await calculate(JSON.parse(JSON.stringify(state)),null,false);
+  assert.equal(cached.result.funds[0].estimate,result.funds[0].estimate);
+  assert.equal(state.lastView[code+':'+date].analysis.etf.code,target);
   assert.deepEqual(state.watchlist,[code]);
   assert.deepEqual(Object.keys(state.history),[code]);
  }finally{globalThis.fetch=real;globalThis.Date=Original;}
+});
+
+test('029712 首次同步前可单独同步，列表标明目标 ETF 的净值口径',()=>{
+ const f={code:'029712',name:'南方中证红利低波动100ETF发起联接A',index:true,holdingsTargetCode:'515480'};
+ const [row]=holdingsRows([f]);
+ assert.equal(row.status,'pending');
+ const html=holdingsResultRow(row);
+ assert.match(html,/data-sync-one="029712"/);
+ assert.match(html,/515480/);
+ assert.doesNotMatch(html,/515450/);
+});
+
+test('029712 直接持股未披露时仍同步 515480，且与 008163 的持仓分开保存',async()=>{
+ const other={code:'029712',name:'南方中证红利低波动100ETF发起联接A',index:true};
+ const data={watchlist:[code,other.code],profiles:{[code]:{profile:fund},[other.code]:{profile:other}},lastView:{}};
+ const fetchHoldings=async c=>{
+  if(c==='029712')throw Error('暂无可用股票持仓披露');
+  return {asOf:'2026-09-30',rows:[{code:'123456',name:'股票',weight:{'515480':2,'515450':3,'008163':0.1}[c]}]};
+ };
+ const sync=async()=>stockHoldingsReport(await syncHoldings({data,save(){}},()=>{},{fetchHoldings}),data);
+ const report=await sync();
+ assert.equal(report.summary.updated,2);
+ const row=report.items.find(r=>r.code==='029712');
+ assert.equal(row.holdings.targetCode,'515480');
+ assert.equal(row.holdings.rows[0].weight,2);
+ assert.equal(row.holdings.direct,null);
+ assert.doesNotMatch(row.message,/515450|008163/);
+ assert.match(row.message,/95%/);
+ assert.equal(data.holdingsSnapshots[code].targetCode,'515450');
+ assert.equal(data.holdingsSnapshots[code].direct.rows[0].weight,0.1);
+ assert.equal((await sync()).summary.unchanged,2);
+});
+
+test('029712 盘中跟随 515480，拒绝另一只 ETF 的报价，收盘可封存',async()=>{
+ const {feederEstimate}=await import('../lib/cn-feeder.mjs');
+ const {marketProgress}=await import('../lib/nav-period.mjs');
+ const code='029712',date='2026-12-28',base={date:'2026-12-25',value:1.023},now=new Date(date+'T10:15:00+08:00');
+ const plan=planForFund({code,nav:[base]},now);
+ assert.equal(plan.target,date);
+ assert.deepEqual(plan.exposure.markets,['CN']);
+ const quote=Array(85).fill('');
+ Object.assign(quote,{2:'515480',3:'1.01',4:'1',30:'20261228101400',77:'0',78:'1.01'});
+ const input={code,date,base,now,etf:[{date:base.date,value:1}],ticker:'v_sh515480="'+quote.join('~')+'";',fundCash:null,etfCash:0};
+ const live=feederEstimate(input);
+ assert.equal(live.etf.code,'515480');
+ assert.equal(live.source,'IOPV');
+ const view={code,date,plan,analysis:live,record:{}};
+ assert.ok(Math.abs(navEstimate(view).return-.0095)<1e-10);
+ assert.match(marketProgress(view,now)[0].name,/515480/);
+ assert.throws(()=>feederEstimate({...input,ticker:input.ticker.replaceAll('515480','515450')}));
+ const close=feederEstimate({...input,now:new Date(date+'T16:00:00+08:00'),etf:[{date,value:1.01},...input.etf]});
+ assert.equal(forecastIssue(close),null);
+ assert.ok(forecastIssue({...close,etf:{...close.etf,code:'515450'}}));
+ assert.ok(reconcileObservation(null,close,null,close.calculatedAt,{target:date}).sealedAt);
 });

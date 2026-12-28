@@ -7,15 +7,18 @@ function isUsIndexFund({bond,index,indexQuote,plan,name}){
  return !!plan?.indexMarketClosed||['NDX','SPX','IXIC'].includes(indexQuote?.id)||
   /纳斯达克|纳指|NASDAQ|标普\s*500|S&P\s*500|道琼斯|美股/i.test(name??'');
 }
+// Older desktop servers only supported 008163.
+export const feederTarget=f=>f.holdingsTargetCode??(f.code==='008163'?'515450':null);
 export function holdingsRows(funds,report){
  const results=new Map((report?.items??[]).map(row=>[row.code,row]));
  return funds.filter(fund=>!isUsIndexFund(fund)).map(fund=>{
   const {code,name}=fund;
-  if(code!=='008163'&&(fund.index||fund.indexQuote)&&(!fund.bond||/联接/.test(name)))return {code,name,status:'index',count:0};
+  const targetCode=feederTarget(fund);
+  if(!targetCode&&(fund.index||fund.indexQuote)&&(!fund.bond||/联接/.test(name)))return {code,name,status:'index',count:0};
   const result=results.get(code);
-  if(result)return {...result,name};
+  if(result)return {...result,name,targetCode};
   const holdings=fund.bond?fund.bondHoldings:fund.latestHoldings;
-  return {code,name,status:'pending',date:holdings?.asOf,count:holdings?.reportedRows??holdings?.rows?.length??0,holdings};
+  return {code,name,targetCode,status:'pending',date:holdings?.asOf,count:holdings?.reportedRows??holdings?.rows?.length??0,holdings};
  });
 }
 export function holdingsReadState(storage){
@@ -76,7 +79,8 @@ export function holdingsResultRow(row,report,unread=false){
  const note=notes.length?'<details class="holdingsResultNote"><summary>详情</summary><p>'+notes.map(esc).join('<br>')+'</p></details>':'';
  const source=row.date&&['updated','unchanged'].includes(row.status)?'<button type="button" data-action="view" class="holdingsSourceButton" data-holdings-changes="'+esc(row.code)+'" aria-haspopup="dialog" aria-controls="holdingsChangesDialog">公告原文 ↗</button>':'';
  const sync=row.status==='index'?'':'<button type="button" class="syncTag" data-sync-one="'+esc(row.code)+'" aria-label="单独同步 '+esc(row.name)+'">同步</button>';
- const scope=row.code==='008163'?'<small>目标 ETF 515450 · 按 ETF 净值占比</small>':'';
+ const targetCode=row.holdings?.targetCode??row.targetCode;
+ const scope=targetCode?'<small>目标 ETF '+esc(targetCode)+' · 按 ETF 净值占比</small>':'';
  const comparison=['updated','unchanged'].includes(row.status)?holdingsComparison(row):'';
  return '<tr data-holdings-row="'+esc(row.code)+'"><td><span class="holdingsFundName">'+esc(row.name)+(unread?'<span class="dot holdingsDot" role="img" aria-label="持仓有更新，移入此行标为已读" title="本次持仓有更新"></span>':'')+'</span>'+sync+'<small>'+esc(row.code)+'</small></td><td>'+esc(row.date??row.previousDate??'—')+'<small class="holdingsDateNote">'+esc(holdingsDateNote(row))+'</small></td><td>'+row.count+'</td><td>'+scope+holdingsBars(rows)+'</td><td><div class="holdingsResultActions"><strong class="holdingsResultLabel">'+labels[row.status]+'</strong>'+comparison+source+(row.status==='failed'||row.status==='unsupported'?'<small class="error">'+esc(row.message)+'</small>':note)+'</div></td></tr>';
 }

@@ -76,11 +76,11 @@ class MainActivity: Activity(){
         val value=if(percent)x*100 else x
         return String.format(Locale.US,if(value>0)"+%.2f" else "%.2f",value)+(if(percent)"%" else "")
     }
+    private fun JSONObject.displayText(key:String)=if(isNull(key))"" else optString(key)
     private fun tint(x:Double)=when{ x>0->"#BD243E";x<0->"#007A49";else->mute }
 
     override fun onCreate(state:Bundle?){
         super.onCreate(state)
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         window.decorView.systemUiVisibility=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
         window.statusBarColor=color(white)
         vault=Vault(this)
@@ -153,15 +153,17 @@ class MainActivity: Activity(){
         paired=true;list.removeAllViews()
         times.text="电脑上传 "+textDate(panel.optString("exportedAt"))+"   ·   手机刷新 "+textDate(panel.optString("pricedAt"))
         fun total(title:String,obj:JSONObject,main:Boolean){
-            val row=lane().apply{setBackgroundColor(color(if(main)"#DEF2EF" else "#F1FAF8"));setPadding(dp(12),dp(7),dp(12),dp(7))}
+            val bg=when(title){"美股"->"#EEF4FF";"债基"->"#EEF8F2";else->if(main)"#E6F4F3" else "#F1FAF8"}
+            val row=lane().apply{setBackgroundColor(color(bg));setPadding(dp(12),dp(7),dp(12),dp(7))}
             row.part(label(title,if(main)16 else 14,when(title){"美股"->"#285A9B";"债基"->"#117455";else->teal},main),1.9f)
             for(key in listOf("estimate","actual")){
                 val x=obj.getJSONObject(key).optDouble("value")
-                row.part(label(number(x),if(main)16 else 14,tint(x),main).fit(if(main)16 else 14).apply{gravity=Gravity.END})
+                val amount=if(key=="actual"&&!x.isFinite()&&obj.optInt("pending")>0)"待公布" else number(x)
+                row.part(label(amount,if(main)16 else 14,tint(x),main).fit(if(main)16 else 14).apply{gravity=Gravity.END})
             }
             list.addView(row,fill,wrap)
         }
-        total("持仓合计",panel.getJSONObject("total"),true)
+        if(panel.getJSONArray("items").length()>0)total("最新合计",panel.getJSONObject("total"),true)
         val groups=panel.getJSONArray("breakdown")
         for(i in 0 until groups.length())groups.getJSONObject(i).let{total(it.getString("name"),it,false)}
         val items=panel.getJSONArray("items")
@@ -179,8 +181,10 @@ class MainActivity: Activity(){
         if(items.length()==0&&unheld.isEmpty())list.addView(label("暂无基金，请在电脑端录入并上传。",14,mute))
         for(i in 0 until items.length()+unheld.size){
             val watch=i>=items.length()
-            if(i==items.length())list.addView(label("未持仓 · 仅显示涨跌幅，不计入收益",12,mute,true).apply{
-                setPadding(dp(12),dp(10),0,dp(8));setBackgroundColor(color("#F1F6F7"))
+            if(i==items.length())list.addView(lane().apply{
+                setPadding(dp(12),dp(8),dp(12),dp(8));setBackgroundColor(color("#EEF4F8"))
+                part(label("未持仓 · "+unheld.size+" 只",12,teal,true),1.9f)
+                for(text in listOf("预估涨跌幅","正式涨跌幅"))part(label(text,12,mute).fit(12).apply{gravity=Gravity.END})
             },fill,wrap)
             val r=if(watch)unheld[i-items.length()] else items.getJSONObject(i)
             val row=lane()
@@ -195,18 +199,32 @@ class MainActivity: Activity(){
             }
             row.part(first,1.9f)
             for(key in listOf("estimate","actual")){
-                val x=r.optDouble(if(watch)key else key+"Income")
+                val amount=if(watch)Double.NaN else r.optDouble(key+"Income")
                 val p=r.optDouble(key)
+                val x=if(amount.isFinite())amount else p
+                val main=when{
+                    x.isFinite()->number(x,!amount.isFinite())
+                    key=="estimate"&&r.optBoolean("estimateClosed")->"休市"
+                    key=="actual"&&r.optBoolean("waiting")->"待公布"
+                    else->"—"
+                }
+                val detail=when{
+                    amount.isFinite()&&p.isFinite()->number(p,true)
+                    !p.isFinite()->""
+                    watch&&key=="estimate"->r.displayText("estimateLabel")
+                    watch->""
+                    else->r.optString("incomeNote","仅供参考")
+                }
                 val cell=column().apply{
                     setPadding(dp(2),dp(6),dp(11),dp(6))
                     setBackgroundColor(color(when{x>0->"#FFE8EB";x<0->"#DEF6E9";else->"#F7FAFA"}))
-                    addView(label(if(key=="actual"&&r.optBoolean("waiting")&&!p.isFinite()&&!x.isFinite())"待公布" else number(x,watch),15,tint(x),true).fit(15).apply{gravity=Gravity.END},fill,wrap)
-                    addView(label(if(watch)"" else number(p,true),11,mute).fit(11,9).apply{gravity=Gravity.END;setPadding(0,dp(4),0,0)},fill,wrap)
+                    addView(label(main,15,tint(x),true).fit(15).apply{gravity=Gravity.END},fill,wrap)
+                    if(detail.isNotEmpty())addView(label(detail,11,mute).fit(11,9).apply{gravity=Gravity.END;setPadding(0,dp(4),0,0)},fill,wrap)
                 }
                 row.part(cell)
             }
             row.setOnClickListener{
-                AlertDialog.Builder(this).setTitle(title).setMessage(r.optString("code")+"  ·  "+r.optString("date")+"\n"+(if(watch)r.optString("error").ifBlank{if(r.has("position"))"定投尚未确认份额" else "尚未录入持仓"} else r.optString("note").ifBlank{"已按区间起始份额计算"})).setPositiveButton("关闭",null).show()
+                AlertDialog.Builder(this).setTitle(title).setMessage(r.optString("code")+"  ·  "+r.optString("date")+"\n"+(if(watch)r.displayText("error").ifBlank{r.displayText("estimateNote")}.ifBlank{if(r.has("position"))"定投尚未确认份额" else "尚未录入持仓"} else r.optString("note").ifBlank{"已按区间起始份额计算"})).setPositiveButton("关闭",null).show()
             }
             list.addView(row,fill,wrap);list.addView(Space(this),fill,dp(1))
         }
@@ -257,7 +275,6 @@ class MainActivity: Activity(){
             if(Watch.fast){stopService(Intent(this,FastWatch::class.java));dialog.dismiss()}
             else applyConfig(true)
         },fill,wrap)
-        dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         dialog.show()
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{applyConfig(false)}
     }
@@ -274,7 +291,7 @@ class MainActivity: Activity(){
             runOnUiThread{
                 if(!isDestroyed&&!isFinishing){
                     val d=AlertDialog.Builder(this).setTitle("本次正式净值更新").setMessage(message).setPositiveButton("关闭",null).create()
-                    d.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE);d.show()
+                    d.show()
                 }
             }
         }
@@ -326,8 +343,10 @@ class MainActivity: Activity(){
     }
     private fun pair(text:String){
         val p=runCatching{Pairing(text)}.getOrNull()?:run{status.text="配对码无效，请重新扫描";return}
-        AlertDialog.Builder(this).setTitle("连接电脑").setMessage("使用坚果云账号 "+p.account+" 同步？成功后将替换当前手机数据。")
-            .setNegativeButton("取消",null).setPositiveButton("配对"){_,_->runTask(true,p)}.show()
+        val confirm=AlertDialog.Builder(this).setTitle("连接电脑").setMessage("使用坚果云账号 "+p.account+" 同步？成功后将替换当前手机数据。")
+            .setNegativeButton("取消",null).setPositiveButton("配对"){_,_->runTask(true,p)}.create()
+        confirm.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        confirm.show()
     }
 
     private fun runTask(refresh:Boolean,next:Pairing?=null){

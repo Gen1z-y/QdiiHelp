@@ -1,3 +1,4 @@
+import {feederTarget} from '../public/holdings-ui.js';
 import {bondReferenceState} from '../public/bond-reference-display.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,7 +11,7 @@ const fixture=()=>({code:'111111',name:'模拟基金',date:'2026-10-21',navEstim
  stats:{groups:[{method:'market-close-v4',windows:[{count:10,bias:-.27,mae:.30}]}]}});
 function screen(){
  const nodes=new Map(),get=s=>{if(!nodes.has(s))nodes.set(s,{innerHTML:'',open:false,addEventListener:(type,fn)=>{get(s).handler=fn;},querySelectorAll:()=>[]});return nodes.get(s);};
- const ctx=vm.createContext({...details,bondReferenceState,$:get,detailHistories:new Map(),detailDays:90,detailChartMode:'periodic',contributionMode:'cumulative',contributionPage:1,quoteFilter:'all',
+ const ctx=vm.createContext({...details,feederTarget,bondReferenceState,$:get,detailHistories:new Map(),detailDays:90,detailChartMode:'periodic',contributionMode:'cumulative',contributionPage:1,quoteFilter:'all',
   sortMode:'manual',busy:false,holdingsBusy:false,selected:null,reliability:()=>({}),unseen:()=>false,fundTypeClass:()=>'',
   esc:s=>String(s??''),num:(v,d=4)=>Number.isFinite(v)?v.toFixed(d):'—',pct:v=>Number.isFinite(v)?(v>0?'+':'')+(v*100).toFixed(2)+'%':'—',color:()=>'',
   detailHistoryPanel:()=>'<p>图表内容</p>',bondFitPanel:()=>'<p>拟合内容</p>',accuracyContent:()=>'<p>准确性内容</p>'});
@@ -83,4 +84,15 @@ test('债基卡片与概览共用分类，区分债券市值占比和占净值�
  delete f.bondClass;
  assert.match(s.card(f),/111111 · 债券基金/);
  assert.doesNotMatch(s.show(f),/bondClassPanel/);
+});
+
+test('029712 详情分清目标 ETF 和联接基金，按 515480 的涨跌估算',()=>{
+ const f={...fixture(),name:'南方中证红利低波动100ETF发起联接A',code:'029712',index:true,record:{},holdingsTargetCode:'515480',
+  latestHoldings:{targetCode:'515480',asOf:'2026-09-30',rows:[{name:'披露股票',code:'123456',weight:2.1}]}};
+ const html=screen().show(f);
+ assert.match(html,/515480 · 目标 ETF 持股/);
+ assert.match(html,/披露股票/);
+ assert.match(html,/029712 · 联接基金直接持股 · 暂无可用披露/);
+ assert.doesNotMatch(html,/515450|008163/);
+ assert.match(html,/515480.*95%/);
 });
