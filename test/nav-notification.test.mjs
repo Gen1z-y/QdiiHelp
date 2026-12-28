@@ -259,3 +259,10 @@ test('较早净值的涨跌在北京时间当天首次补齐时仍然亮点',()=
  const next={...fund,latestNav:{...actual,date:'2026-11-12',firstReturnSeenAt:'2026-11-13T16:00:00Z'}};
  assert.equal(app.unseen(next),true);
 });
+
+test('腾讯先公布的净值在卡片标明等待主源核对',()=>{
+ const actual={date:'2026-12-28',value:1.0417,dailyReturn:.00048,navSource:'腾讯基金',returnSource:'腾讯基金'};
+ const html=setup().render({code:'001299',name:'兴业添利债券A',bond:true,group:'watch',date:actual.date,record:{actual},latestNav:actual});
+ assert.match(html,/腾讯基金.*待天天基金核对/);
+ assert.doesNotMatch(html,/同日净值已核对|涨跌幅已补全/);
+});

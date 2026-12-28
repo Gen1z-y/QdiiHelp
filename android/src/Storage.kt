@@ -93,7 +93,10 @@ fun quote(address:String,method:String):Pair<Int,String>{
         c.requestMethod=method
         if(url.host.endsWith(".eastmoney.com"))c.setRequestProperty("Referer","https://fundf10.eastmoney.com/")
         val status=c.responseCode
-        return status to if(status==200)c.inputStream.limited(5 shl 20).decodeToString() else ""
+        if(status!=200)return status to ""
+        val encoding=if(url.host=="qt.gtimg.cn" && url.path.startsWith("/q=jj") &&
+            c.contentType?.contains("charset=GBK",true)==true) charset("GBK") else Charsets.UTF_8
+        return status to c.inputStream.limited(5 shl 20).toString(encoding)
     }finally{c.disconnect()}
 }
 

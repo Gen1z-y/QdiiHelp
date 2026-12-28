@@ -181,7 +181,10 @@ function markSeen(f,group){
 }
 function navReturnLabel(row){return !Number.isFinite(row?.dailyReturn)&&Number.isFinite(row?.intervalReturn)&&row.returnPeriod!=='fund-valuation'?'公布区间涨跌':'正式涨跌';}
 function navReturnDate(row,date){const to=row?.returnTo??row?.date??date,from=row?.returnFrom??row?.previousDate;return !Number.isFinite(row?.dailyReturn)&&Number.isFinite(row?.intervalReturn)&&from&&from!==to?from+' → '+to:to;}
-function navReturnSourceNote(row){return row?.returnSource==='公布净值计算'?'由相邻公布净值计算':row?.returnSource?row.returnSource+' · 同日净值已核对':'';}
+function navReturnSourceNote(row){
+ if(row?.navSource)return row.navSource+' · 待天天基金核对';
+ return row?.returnSource==='公布净值计算'?'由相邻公布净值计算':row?.returnSource?row.returnSource+' · 同日净值已核对':'';
+}
 function officialReturnTile(f){
  const row=f.record?.actual;
  return '<div class="tile"><small>'+esc(navReturnLabel(row))+' · '+esc(navReturnDate(row,f.date))+'</small><strong class="'+color(navReturnValue(row))+'">'+pct(navReturnValue(row))+'</strong>'+(row?.returnSource?'<small>'+esc(navReturnSourceNote(row))+'</small>':row&&!hasPublishedReturn(row)?'<small>单位净值 '+num(row.value,4)+' · 涨跌幅待补全</small>':'')+'</div>';
@@ -198,6 +201,7 @@ function cardState(f,reference){
  if(f.record?.actual){
   if(!hasPublishedReturn(f.record.actual))return '净值已公布 · 涨跌幅待补全';
   if(Number.isFinite(f.record.actual.intervalReturn)&&!Number.isFinite(f.record.actual.dailyReturn))return f.record.actual.returnPeriod==='fund-valuation'?f.record.actual.returnReason+'假期后公布 · 较上一公布净值':'公布区间涨跌 · 单日涨跌未公布';
+  if(f.record.actual.navSource)return '正式净值已公布 · '+f.record.actual.navSource;
   return f.record.actual.returnSource?'涨跌幅已补全 · '+f.record.actual.returnSource:'正式净值已公布';
  }
  if(f.navEstimate?.status==='closed')return '';
