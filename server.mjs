@@ -1,6 +1,7 @@
 import {mobileSync} from './lib/mobile-sync.mjs';
 import {mobileData} from './lib/mobile-data.mjs';
 import {createFundRefresh} from './lib/fund-refresh.mjs';
+import {feederStats} from './lib/cn-feeder.mjs';
 import {incomeGroup,incomeGroups} from './lib/tray-income.mjs';
 import {money,updateInvestment,makePosition,dailyIncome,assignIncomeDates,incomeThrough,portfolioSummary,navSeries} from './lib/portfolio.mjs';
 import {sealedBondReference} from './public/bond-reference-display.js';
@@ -139,7 +140,11 @@ function decorate(view,history,target,classificationDate=target){
  const snapshot=store.data.holdingsSnapshots?.[view.code];
  if(targetCode&&snapshot?.targetCode===targetCode)view={...view,latestHoldings:snapshot};
  const item={...publicView(view),latestNav:stampLatestNav(view.code,view.latestNav),group:store.data.fundGroups?.[view.code]??'watch',lastSync:store.data.lastHoldingsSync?.items?.find(r=>r.code===view.code)?.status??null,stats:stats(view.code,history.rows,target),history:{count:history.totalCount??history.rows.length,fetchedAt:history.fetchedAt,source:history.source,stale:!!history.stale,error:history.error},bondReference:null};
- if(targetCode)item.holdingsTargetCode=targetCode;
+ if(targetCode){
+  item.holdingsTargetCode=targetCode;
+  item.feederStats=feederStats(view.code,ownRecords,view.date);
+  if(view.record?.forecastRevisionReason==='etf-nav')item.firstFeederReturn=view.record.originalForecast?.model?.return;
+ }
  if(view.bond){
   item.bondClass=classifyBond(view.name,store.data.bondHoldingsSnapshots?.[view.code]??view.bondHoldings,classificationDate);
   Object.assign(item,bondDisplayValues(view,target,ownRecords));

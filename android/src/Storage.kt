@@ -84,7 +84,9 @@ private fun open(url:URL)=(url.openConnection() as HttpsURLConnection).apply {
 
 fun quote(address:String,method:String):Pair<Int,String>{
     val url=URL(address)
-    require(url.protocol=="https" && url.host in hosts && url.userInfo==null && url.port==-1)
+    val sseSnapshot=url.host=="yunhq.sse.com.cn" && url.port==32042 &&
+        url.path in setOf("/v1/sh1/snap/515450","/v1/sh1/snap/515480")
+    require(url.protocol=="https" && url.userInfo==null && ((url.host in hosts && url.port==-1) || sseSnapshot))
     require(method=="GET" || (method=="POST" && url.host in setOf("www.chinamoney.com.cn","yield.chinabond.com.cn")))
     val c=open(url)
     try{

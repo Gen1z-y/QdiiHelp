@@ -65,8 +65,8 @@ class MainActivity: Activity(){
         gravity=Gravity.CENTER;minimumHeight=dp(44);setPadding(dp(15),0,dp(15),0)
         setOnClickListener{click()}
     }
-    private fun LinearLayout.part(view:View,weight:Float=1f){
-        addView(view,LinearLayout.LayoutParams(0,wrap,weight))
+    private fun LinearLayout.part(view:View,weight:Float=1f,height:Int=wrap){
+        addView(view,LinearLayout.LayoutParams(0,height,weight))
     }
     private fun textDate(d:String)=runCatching{
         Instant.parse(d).atZone(ZoneId.of("Asia/Shanghai")).format(DateTimeFormatter.ofPattern("MM-dd HH:mm"))
@@ -197,7 +197,7 @@ class MainActivity: Activity(){
                     maxLines=1;ellipsize=TextUtils.TruncateAt.END},fill,wrap)
                 addView(label(r.optString("code")+"  ·  "+r.optString("date"),11,mute).fit(11,9).apply{setPadding(0,dp(4),0,0)},fill,wrap)
             }
-            row.part(first,1.9f)
+            row.part(first,1.9f,height=fill)
             for(key in listOf("estimate","actual")){
                 val amount=if(watch)Double.NaN else r.optDouble(key+"Income")
                 val p=r.optDouble(key)
@@ -221,7 +221,7 @@ class MainActivity: Activity(){
                     addView(label(main,15,tint(x),true).fit(15).apply{gravity=Gravity.END},fill,wrap)
                     if(detail.isNotEmpty())addView(label(detail,11,mute).fit(11,9).apply{gravity=Gravity.END;setPadding(0,dp(4),0,0)},fill,wrap)
                 }
-                row.part(cell)
+                row.part(cell,height=fill)
             }
             row.setOnClickListener{
                 AlertDialog.Builder(this).setTitle(title).setMessage(r.optString("code")+"  ·  "+r.optString("date")+"\n"+(if(watch)r.displayText("error").ifBlank{r.displayText("estimateNote")}.ifBlank{if(r.has("position"))"定投尚未确认份额" else "尚未录入持仓"} else r.optString("note").ifBlank{"已按区间起始份额计算"})).setPositiveButton("关闭",null).show()

@@ -216,7 +216,7 @@ function fundCard(f,index,list,group,query=''){
  const value=usesReference?reference.return:f.navEstimate?.return;
  const partial=usesReference&&reference.partial;
  const status=cardState(f,reference);
- const estimateCaption=marketClosed?'预估涨跌':usesReference?reference.label:f.refreshing?'预估更新中':
+ const estimateCaption=f.analysis?.retained&&!f.refreshing?'沿用 '+f.analysis.etf.time:marketClosed?'预估涨跌':usesReference?reference.label:f.refreshing?'预估更新中':
   f.error&&!Number.isFinite(value)?(f.stale?'刷新异常':'刷新失败'):
   reference&&!actual&&!Number.isFinite(value)?reference.label:estimateLabel(f);
  const estimateDetails=[
@@ -509,14 +509,22 @@ function renderDetail(f) {
 function renderFeederDetail(f,el){
  const target=feederTarget(f);
  const p=forecastInputs(f),q=p?.etf,h=f.latestHoldings?.targetCode===target?f.latestHoldings:null;
- const source=q?.source==='IOPV'?'参考净值（IOPV）':q?.source==='场内价格'?'场内价格（有折溢价偏差）':'正式净值';
+ const isIndex=q?.source==='标的指数';
+ const source=isIndex?'东方财富 · 标的指数':q?.source==='IOPV'?(q.provider??'腾讯')+' IOPV':q?.source==='场内价格'?'场内价格（旧版）':'ETF 正式净值';
+ const samples=f.feederStats??[];
+ const comparison='<h3>按行情来源对比误差</h3>'+
+  (samples.length?'<div class="tablewrap"><table><thead><tr><th>来源</th><th>样本天数</th><th>平均绝对误差（百分点）</th></tr></thead><tbody>'+
+   samples.map(s=>'<tr><td>'+esc(s.source)+'</td><td>'+num(s.count,0)+'</td><td>'+num(s.mae,3)+'</td></tr>').join('')+'</tbody></table></div>':
+   '<p>暂无可对比样本。联接基金公布涨跌后，符合条件的行情会自动纳入统计。</p>')+
+  '<p class="muted">每个来源取最近 30 个有效净值日，每天只比较公布前最后一次有效预估与联接基金正式涨跌。各来源的采样时间和日期可能不同。</p>';
  const ret=q?(q.current+q.cash)/q.previous-1:null;
  const overview=`<div class="detailsummary">
   <div class="tile"><small>${esc(estimateLabel(f))}</small><strong class="${color(f.navEstimate?.return)}">${pct(f.navEstimate?.return)}</strong>${calibrationBadge(f,f.navEstimate?.return)}</div>
-  <div class="tile"><small>目标 ETF ${esc(target)} · 涨跌</small><strong class="${color(ret)}">${pct(ret)}</strong><small>${q?esc(source+' '+(q.time??q.date)):'等待当日行情'}</small></div>
+  <div class="tile"><small>${isIndex?'标的指数 '+esc(q.indexCode):'目标 ETF '+esc(target)} · 涨跌</small><strong class="${color(ret)}">${pct(ret)}</strong><small>${q?esc(source+' '+(q.time??q.date)):'等待当日行情'}</small></div>
   ${officialReturnTile(f)}
   <div class="tile"><small>最新公布 · ${esc(f.latestNav?.date??'—')}</small><strong>${num(f.latestNav?.value)}</strong></div></div>
-  <p>按目标 ETF（${esc(target)}）的当日涨跌 × 95% 预估。盘中随刷新更新，收盘后封存。费用、仓位和跟踪偏差会影响结果。</p>
+  <p>按${isIndex?'标的指数':'目标 ETF（'+esc(target)+'）'}的当日涨跌 × 95% 预估。盘中优先用腾讯 IOPV，其次用上交所 IOPV${target==='515480'?'，两者缺失时参考中证红利低波动 100 指数':''}。收盘后刷新时优先用 ETF 正式净值。</p>
+  ${Number.isFinite(f.firstFeederReturn)?'<p class="muted">首次收盘预估 '+pct(f.firstFeederReturn)+'，已按 ETF 正式净值更新。原预估保留在来源对比中。</p>':''}
   ${p?.fundCash>0?'<p>本次除息每份 '+num(p.fundCash)+' 元，预估涨跌含分红，单位净值扣减分红。</p>':''}
   ${q&&p.fundCash==null?'<p class="note">联接基金分红信息未核实，仅展示预估涨跌。</p>':''}
   ${f.modelError&&!f.record?.actual?'<p class="note">'+esc(f.modelError)+'</p>':''}`;
@@ -533,7 +541,7 @@ function renderFeederDetail(f,el){
   {id:'overview',label:'概览',html:overview+observationPanel(f)},
   {id:'chart',label:'涨跌历史',html:detailHistoryPanel(f)},
   {id:'contrib',label:'基金持仓',html:holdings},
-  {id:'accuracy',label:'准确性',html:accuracyContent(f)}
+  {id:'accuracy',label:'准确性',html:comparison+accuracyContent(f)}
  ])}`;
  $('#closeDetail').onclick=()=>{selected=null;$('#detailDialog').close();};
 }

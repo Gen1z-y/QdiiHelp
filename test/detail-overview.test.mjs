@@ -96,3 +96,18 @@ test('029712 详情分清目标 ETF 和联接基金，按 515480 的涨跌估算
  assert.doesNotMatch(html,/515450|008163/);
  assert.match(html,/515480.*95%/);
 });
+
+test('联接详情显示来源、指数备用口径、更新时间、原收盘预估及分来源误差',()=>{
+ const f={...fixture(),code:'029712',name:'红利低波动100ETF联接',holdingsTargetCode:'515480',record:{},
+  analysis:{retained:true,etf:{provider:'上交所',source:'IOPV',time:'11:11:12',current:1.01,previous:1,cash:0}},
+  feederStats:[{source:'上交所 IOPV',mae:.0342,count:6}]};
+ const s=screen();
+ assert.match(s.card(f),/沿用 11:11:12/);
+ assert.match(s.show(f),/上交所 IOPV 11:11:12/);
+ assert.match(s.show(f),/上交所 IOPV<\/td><td>6<\/td><td>0.034/);
+ f.analysis.etf={...f.analysis.etf,source:'标的指数',indexCode:'930955'};
+ assert.match(s.show(f),/标的指数 930955 · 涨跌/);
+ f.firstFeederReturn=.0012;
+ f.record.forecast={etf:{source:'正式净值',date:f.date}};
+ assert.match(s.show(f),/首次收盘预估 \+0.12%/);
+});
