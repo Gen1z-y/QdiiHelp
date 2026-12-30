@@ -34,6 +34,7 @@ class MainActivity: Activity(){
     private lateinit var times:TextView
     private lateinit var update:TextView
     private lateinit var settings:TextView
+    private lateinit var appUpdates:AppUpdates
     private lateinit var navigation:LinearLayout
     private lateinit var counts:TextView
     private lateinit var scroll:ScrollView
@@ -96,7 +97,21 @@ class MainActivity: Activity(){
         bar.part(label("基金收益",22,ink,true).fit(22,15))
         settings=action("设置",false){preferences()}
         update=action("刷新数据"){if(paired)runTask(true) else preferences()}
-        bar.addView(settings);bar.addView(Space(this),dp(8),1);bar.addView(update)
+        val dot=View(this).apply{
+            background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(color("#D63643"))}
+            visibility=View.GONE
+        }
+        bar.addView(FrameLayout(this).apply{
+            addView(settings)
+            addView(dot,FrameLayout.LayoutParams(dp(8),dp(8),Gravity.TOP or Gravity.END).apply{
+                topMargin=dp(4);marginEnd=dp(4)
+            })
+        })
+        appUpdates=AppUpdates(this){available->
+            dot.visibility=if(available)View.VISIBLE else View.GONE
+            settings.contentDescription=if(available)"设置，有新版本" else "设置"
+        }
+        bar.addView(Space(this),dp(8),1);bar.addView(update)
         root.addView(bar,fill,wrap)
         times=label("正在读取本机数据…",12,mute).apply{setPadding(dp(16),0,dp(12),dp(10))}
         root.addView(times,fill,wrap)
@@ -301,9 +316,14 @@ class MainActivity: Activity(){
     }
     private fun preferences(){
         if(working)return
-        val options=if(paired)arrayOf("正式净值提醒","仅同步电脑数据","重新扫码配对","手动输入配对码","解除配对并清空本机数据") else arrayOf("扫描配对码","手动输入配对码")
-        AlertDialog.Builder(this).setTitle("手机同步").setItems(options){_,i->
+        val checkUpdate=appUpdates.menu
+        val autoUpdate=appUpdates.autoMenu
+        val options=if(paired)arrayOf("正式净值提醒","仅同步电脑数据",checkUpdate,autoUpdate,"重新扫码配对","手动输入配对码","解除配对并清空本机数据")
+            else arrayOf("扫描配对码","手动输入配对码",checkUpdate,autoUpdate)
+        AlertDialog.Builder(this).setTitle("设置").setItems(options){_,i->
             when(options[i]){
+                checkUpdate->appUpdates.manual()
+                autoUpdate->appUpdates.toggle()
                 "正式净值提醒"->reminders()
                 "仅同步电脑数据"->runTask(false)
                 "手动输入配对码"->paste()
@@ -339,7 +359,8 @@ class MainActivity: Activity(){
     }
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
         super.onActivityResult(requestCode,resultCode,data)
-        if(resultCode==RESULT_OK)data?.getStringExtra("code")?.let{pair(it)}
+        if(requestCode==AppUpdates.INSTALL_ACCESS){appUpdates.permissionResult();return}
+        if(requestCode==2&&resultCode==RESULT_OK)data?.getStringExtra("code")?.let{pair(it)}
     }
     private fun pair(text:String){
         val p=runCatching{Pairing(text)}.getOrNull()?:run{status.text="配对码无效，请重新扫描";return}
@@ -442,6 +463,7 @@ class MainActivity: Activity(){
     override fun onStop(){Watch.listener=null;awayAt=SystemClock.elapsedRealtime();super.onStop()}
     override fun onStart(){
         super.onStart()
+        appUpdates.onStart()
         Watch.listener={panel->if(!working&&paired&&!isDestroyed){render(panel);status.text=Watch.settings(this).getString("last","正式净值已检查")}}
         if(paired&&awayAt>0&&!working){
             if(SystemClock.elapsedRealtime()-awayAt>60000)runTask(false)
@@ -452,6 +474,7 @@ class MainActivity: Activity(){
         }
     }
     override fun onDestroy(){
+        appUpdates.close()
         generation++;handler.removeCallbacksAndMessages(null)
         engine?.destroy();requests.shutdownNow();worker.execute{vault.close()};if(working)Watch.foreground=false
         super.onDestroy()
