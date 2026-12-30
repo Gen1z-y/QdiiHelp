@@ -14,7 +14,6 @@ object Watch {
     const val JOB=17011
     const val QUICK=17012
     const val NEWS=17013
-    const val PLAN=17014
     const val OPEN="cn.qdiihelp.mobile.NAV"
     private const val channel="official"
     private const val live="watch"
@@ -44,7 +43,6 @@ object Watch {
             scheduler.cancel(JOB)
             c.stopService(Intent(c,FastWatch::class.java))
             manager(c).cancel(NEWS)
-            manager(c).cancel(PLAN)
             settings(c).edit().clear().apply()
         }else{
             channels(c)
@@ -57,6 +55,31 @@ object Watch {
         }
     }
     fun slot()=now().toLocalDate().toString()+if(minute()>=1020)"pm" else "am"
+    fun pauseQuick(c:Context){
+        settings(c).edit().putString("paused",slot()).apply()
+        c.stopService(Intent(c,FastWatch::class.java))
+    }
+    fun requestQuick(c:Context,manual:Boolean=false):Boolean{
+        val prefs=settings(c)
+        val session=slot()
+        if(minute()<1020||!enabled(c)||!allowed(c)||prefs.getString("finished",null)==session)return false
+        if(!manual&&(!prefs.getBoolean("autoQuick",true)||prefs.getString("paused",null)==session))return false
+        if(fast)return true
+        if(prefs.getString("quickSlot",null)==session&&System.currentTimeMillis()>=prefs.getLong("quickUntil",0))return false
+        if(manual)prefs.edit().remove("paused").apply()
+        c.startForegroundService(Intent(c,FastWatch::class.java))
+        return true
+    }
+    fun updateEvening(c:Context,watch:JSONObject?){
+        val session=slot()
+        if(watch==null||watch.optString("slot")!=session)return
+        val prefs=settings(c)
+        val scope=if(prefs.getBoolean("held",false))"held" else "all"
+        if(watch.optBoolean(scope)){
+            prefs.edit().putString("finished",session).apply()
+            c.stopService(Intent(c,FastWatch::class.java))
+        }else prefs.edit().remove("finished").apply()
+    }
     fun shouldRun(c:Context):Boolean{
         val m=minute()
         return enabled(c)&&allowed(c)&&!foreground&&current==null&&(m in 480..539||m>=1020)&&
@@ -92,14 +115,6 @@ object Watch {
         if(r.getBoolean("stopped")||minute()<540&&r.getInt("failed")==0)save.putString("finished",slot())
         save.apply()
         if(!allowed(c)||!enabled(c))return
-        val today=now().toLocalDate().toString()
-        val plans=r.optInt("duePlans")
-        if(plans>0&&minute() in 480..539&&prefs.getBoolean("plans",false)&&prefs.getString("planDay",null)!=today){
-            manager(c).notify(PLAN,Notification.Builder(c,channel).setSmallIcon(android.R.drawable.ic_menu_today)
-                .setContentTitle("今天有 "+plans+" 只基金计划定投").setContentText("以实际扣款为准，请在电脑端核对")
-                .setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true).setContentIntent(open(c,false)).build())
-            prefs.edit().putString("planDay",today).apply()
-        }
         if(count==0)return
         val amount=if(prefs.getBoolean("amount",false))r.optString("amountText","") else ""
         val title=if(left==0)"本轮已全部公布 · 新增 "+count+" 只" else count.toString()+" 只基金正式净值已更新"
@@ -223,29 +238,36 @@ class NavJob:JobService(){
 
 class FastWatch:Service(){
     private var poll:Poll?=null
-    private var start=0L
+    private val expire=Runnable{stopSelf()}
     private val tick=Runnable{runCheck()}
     override fun onBind(intent:Intent?)=null
     override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int{
-        if(intent?.action=="stop"){stopSelf();return START_NOT_STICKY}
+        if(intent?.action=="stop"){Watch.pauseQuick(this);return START_NOT_STICKY}
         if(!Watch.fast){
             try{startForeground(Watch.QUICK,Watch.running(this,"正在核对待公布基金"))}
             catch(e:Exception){stopSelf();return START_NOT_STICKY}
             Watch.fast=true
-            start=SystemClock.elapsedRealtime()
+            val prefs=Watch.settings(this)
+            val session=Watch.slot()
+            val now=System.currentTimeMillis()
+            val until=if(prefs.getString("quickSlot",null)==session)prefs.getLong("quickUntil",now)
+                else minOf(now+5*3600000L,Watch.now().toLocalDate().plusDays(1).atStartOfDay(Watch.zone).toInstant().toEpochMilli())
+            if(until<=now){stopSelf();return START_NOT_STICKY}
+            prefs.edit().putString("quickSlot",session).putLong("quickUntil",until).apply()
+            Watch.main.postDelayed(expire,until-now)
             runCheck()
         }
         return START_NOT_STICKY
     }
     private fun runCheck(){
         val m=Watch.minute()
-        if(m<1020||SystemClock.elapsedRealtime()-start>=5*3600000L||!Watch.enabled(this)||!Watch.allowed(this)||
+        if(m<1020||!Watch.enabled(this)||!Watch.allowed(this)||
            Watch.settings(this).getString("finished",null)==Watch.slot()){stopSelf();return}
         if(!Watch.shouldRun(this)){Watch.main.postDelayed(tick,30000);return}
         poll=Poll(applicationContext,true){end->
             poll=null
             if(Watch.fast){
-                if(end)stopSelf() else{
+                if(end||Watch.minute()<1020)stopSelf() else{
                     val minutes=when{m<1140->10;m<1350->3;else->5}
                     val remain=(1440-Watch.minute())*60000L
                     Watch.manager(this).notify(Watch.QUICK,Watch.running(this,"约 "+minutes+" 分钟后复查未公布基金"))
@@ -255,10 +277,11 @@ class FastWatch:Service(){
         }
         poll!!.start()
     }
-    override fun onTimeout(startId:Int,fgsType:Int){stopSelf()}
+    override fun onTimeout(startId:Int,fgsType:Int){Watch.pauseQuick(this)}
     override fun onDestroy(){
         Watch.fast=false
         Watch.main.removeCallbacks(tick)
+        Watch.main.removeCallbacks(expire)
         poll?.cancel();poll=null
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()

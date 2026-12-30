@@ -85,6 +85,11 @@ class MainActivity: Activity(){
         window.decorView.systemUiVisibility=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
         window.statusBarColor=color(white)
         vault=Vault(this)
+        val prefs=Watch.settings(this)
+        if(prefs.contains("plans")||prefs.contains("planDay")){
+            Watch.manager(this).cancel(17014)
+            prefs.edit().remove("plans").remove("planDay").apply()
+        }
         root=column().apply{setBackgroundColor(color(white))}
         root.setOnApplyWindowInsetsListener{v,i->
             if(Build.VERSION.SDK_INT>=30){
@@ -245,32 +250,93 @@ class MainActivity: Activity(){
         }
     }
 
+    private inner class SettingsPanel(title:String,closeLabel:String){
+        val dialog=Dialog(this@MainActivity,android.R.style.Theme_Material_Light_Dialog_NoActionBar)
+        private val layout=column().apply{setPadding(dp(16),dp(12),dp(16),dp(16))}
+        private val body=column()
+        private lateinit var card:LinearLayout
+        init{
+            dialog.setTitle(title)
+            dialog.setCanceledOnTouchOutside(true)
+            dialog.window?.setBackgroundDrawable(GradientDrawable().apply{
+                cornerRadius=dp(22).toFloat();setColor(color("#F2F6F6"))
+            })
+            layout.addView(lane().apply{
+                part(label(title,21,ink,true))
+                addView(action(closeLabel,false){dialog.dismiss()}.apply{background=null})
+            },fill,wrap)
+            layout.addView(ScrollView(this@MainActivity).apply{addView(body,fill,wrap)},
+                LinearLayout.LayoutParams(fill,wrap,1f))
+            dialog.setContentView(layout)
+        }
+        fun group(title:String){
+            body.addView(label(title,13,teal,true).apply{setPadding(dp(4),dp(12),0,dp(7))},fill,wrap)
+            card=column().apply{
+                background=GradientDrawable().apply{cornerRadius=dp(14).toFloat();setColor(color(white))}
+            }
+            body.addView(card,fill,wrap)
+        }
+        fun hint(text:String){
+            body.addView(label(text,13,mute).apply{
+                setPadding(dp(4),dp(8),dp(4),dp(4));setLineSpacing(dp(3).toFloat(),1f)
+            },fill,wrap)
+        }
+        private fun row(){
+            if(card.childCount>0)card.addView(View(this@MainActivity).apply{setBackgroundColor(color("#E6EEEE"))},
+                LinearLayout.LayoutParams(fill,dp(1)).apply{marginStart=dp(14);marginEnd=dp(14)})
+        }
+        fun item(title:String,detail:String="",danger:Boolean=false,click:()->Unit){
+            row()
+            card.addView(lane().apply{
+                minimumHeight=dp(52);setPadding(dp(14),dp(11),dp(14),dp(11))
+                part(label(title,15,if(danger)"#B32F44" else ink))
+                if(detail.isNotEmpty())addView(label(detail,13,teal).apply{setPadding(dp(6),0,dp(10),0)})
+                addView(label("›",21,mute))
+                setOnClickListener{dialog.dismiss();click()}
+            },fill,wrap)
+        }
+        fun toggle(title:String,checked:Boolean):Switch{
+            row()
+            return Switch(this@MainActivity).apply{
+                text=title;textSize=15f;setTextColor(color(ink));includeFontPadding=false
+                minimumHeight=dp(52);switchPadding=dp(10);setPadding(dp(14),dp(9),dp(12),dp(9))
+                val states=arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf())
+                thumbTintList=android.content.res.ColorStateList(states,intArrayOf(color(teal),color("#819499")))
+                trackTintList=android.content.res.ColorStateList(states,intArrayOf(color("#99D4CB"),color("#DFE7E8")))
+                isChecked=checked
+                card.addView(this,fill,wrap)
+            }
+        }
+        fun button(view:View,footer:Boolean=false){
+            (if(footer)layout else body).addView(view,LinearLayout.LayoutParams(fill,wrap).apply{topMargin=dp(12)})
+        }
+        fun show(){
+            dialog.show()
+            dialog.window?.setLayout(minOf(dp(440),resources.displayMetrics.widthPixels-dp(24)),wrap)
+        }
+    }
+
     private fun reminders(){
         val prefs=Watch.settings(this)
-        val on=Watch.enabled(this)
-        val permission=if(Watch.allowed(this))"已允许" else "未允许"
-        val mode=if(Watch.fast)"快速监测中" else if(on)"智能监测中" else "未开启"
-        val body=column().apply{setPadding(dp(20),dp(8),dp(20),dp(10))}
-        body.addView(label(mode+"  ·  通知"+permission,15,teal,true))
-        body.addView(label("北京时间 17:00–24:00 仅查待公布基金，次日 08:00–09:00 补查。智能模式约 15 分钟一次，系统可能延后。",13,mute).apply{setPadding(0,dp(8),0,dp(10))})
-        val enabled=CheckBox(this).apply{text="开启后台净值提醒";isChecked=on}
-        val held=CheckBox(this).apply{text="仅监测已持仓基金";isChecked=prefs.getBoolean("held",false)}
-        val amount=CheckBox(this).apply{text="通知中显示本次已确认收益金额";isChecked=prefs.getBoolean("amount",false)}
-        val plans=CheckBox(this).apply{text="早间提醒今日定投计划";isChecked=prefs.getBoolean("plans",false)}
-        for(box in listOf(enabled,held,amount,plans))body.addView(box,fill,wrap)
-        body.addView(label(prefs.getString("last",null)?:"暂无检查记录",12,mute))
-        body.addView(label(Watch.next(this),12,teal))
-        body.addView(label("快速监测最多 5 小时，17:00 起约 10 分钟一次，19:00 起 3 分钟，22:30 起 5 分钟。结束后保留智能监测。",13,mute).apply{setPadding(0,dp(10),0,dp(8))})
-        val dialog=AlertDialog.Builder(this).setTitle("正式净值提醒").setView(ScrollView(this).apply{addView(body)})
-            .setNegativeButton("取消",null).setPositiveButton("保存",null).create()
+        val panel=SettingsPanel("正式净值提醒","取消")
+        val dialog=panel.dialog
+        panel.group("监测选项")
+        val enabled=panel.toggle("开启后台净值提醒",prefs.getBoolean("enabled",true))
+        val autoQuick=panel.toggle("晚间自动快速监测",prefs.getBoolean("autoQuick",true))
+        val held=panel.toggle("仅监测已持仓基金",prefs.getBoolean("held",false))
+        val amount=panel.toggle("通知中显示本次已确认收益金额",prefs.getBoolean("amount",true))
+        panel.hint("北京时间 17:00–24:00 约每 15 分钟检查一次待公布基金，次日 08:00–09:00 补查。系统可能延后。")
+        val permission=if(Watch.allowed(this))"已允许通知" else "未允许通知"
+        val activity=if(!prefs.contains("enabled"))"允许通知后启用" else Watch.next(this)
+        panel.hint(permission+" · "+activity+"\n"+(prefs.getString("last",null)?:"暂无检查记录"))
+        panel.hint("开启自动快速监测后，17:00 起在首页启动，切到后台仍可运行。收齐即停，最长 5 小时，最迟午夜结束。")
         var asked=false
         fun applyConfig(fast:Boolean):Unit{
             val enable=enabled.isChecked||fast
             if(enable&&!Watch.allowed(this)){
                 if(!asked&&Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){
                     asked=true
-                    afterNotificationGrant={ if(dialog.isShowing)applyConfig(fast) }
-                    requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS),3)
+                    askNotifications{if(dialog.isShowing)applyConfig(fast)}
                     return
                 }else startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,packageName))
                 Toast.makeText(this,"允许通知后请再次点击保存或快速监测",Toast.LENGTH_LONG).show()
@@ -279,19 +345,36 @@ class MainActivity: Activity(){
             if(fast&&Watch.minute()<1020){Toast.makeText(this,"请在北京时间 17:00 后开启快速监测",Toast.LENGTH_SHORT).show();return}
             try{
                 Watch.current?.cancel()
+                val wasEnabled=Watch.enabled(this)
+                val wasAuto=prefs.getBoolean("autoQuick",true)
+                val changedScope=prefs.getBoolean("held",false)!=held.isChecked
                 Watch.configure(this,enable)
-                if(enable)prefs.edit().putBoolean("held",held.isChecked).putBoolean("amount",amount.isChecked).putBoolean("plans",plans.isChecked).remove("finished").apply()
-                if(fast)startForegroundService(Intent(this,FastWatch::class.java))
-                status.text=if(fast)"快速监测已请求启动" else if(enable)"已保存净值提醒设置" else "已关闭后台监测"
+                val edit=prefs.edit().putBoolean("enabled",enable).putBoolean("held",held.isChecked)
+                    .putBoolean("amount",amount.isChecked)
+                    .putBoolean("autoQuick",autoQuick.isChecked)
+                if(changedScope)edit.remove("finished")
+                if(!wasAuto&&autoQuick.isChecked)edit.remove("paused")
+                edit.apply()
+                if(enable){
+                    if(changedScope||!wasEnabled)Watch.updateEvening(this,evening)
+                    if(!autoQuick.isChecked&&!fast)stopService(Intent(this,FastWatch::class.java))
+                }
+                status.text=when{
+                    !enable->"已关闭后台监测"
+                    fast&&Watch.requestQuick(this,true)->"快速监测已请求启动"
+                    fast->"本轮监测已结束，保留智能提醒"
+                    else->"已保存净值提醒设置"
+                }
                 dialog.dismiss()
+                if(!fast)applyDefaults()
             }catch(e:Exception){Toast.makeText(this,"系统未允许启动，请检查后台权限",Toast.LENGTH_LONG).show()}
         }
-        body.addView(action(if(Watch.fast)"停止快速监测" else "开启今晚快速监测",false){
-            if(Watch.fast){stopService(Intent(this,FastWatch::class.java));dialog.dismiss()}
+        panel.button(action(if(Watch.fast)"今晚停止快速监测" else "开启今晚快速监测",false){
+            if(Watch.fast){Watch.pauseQuick(this);dialog.dismiss();status.text="今晚已停止快速监测，保留智能提醒"}
             else applyConfig(true)
-        },fill,wrap)
-        dialog.show()
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{applyConfig(false)}
+        })
+        panel.button(action("保存"){applyConfig(false)},footer=true)
+        panel.show()
     }
     private fun showNews(){
         if(intent.action!=Watch.OPEN)return
@@ -316,22 +399,36 @@ class MainActivity: Activity(){
     }
     private fun preferences(){
         if(working)return
-        val checkUpdate=appUpdates.menu
-        val autoUpdate=appUpdates.autoMenu
-        val options=if(paired)arrayOf("正式净值提醒","仅同步电脑数据",checkUpdate,autoUpdate,"重新扫码配对","手动输入配对码","解除配对并清空本机数据")
-            else arrayOf("扫描配对码","手动输入配对码",checkUpdate,autoUpdate)
-        AlertDialog.Builder(this).setTitle("设置").setItems(options){_,i->
-            when(options[i]){
-                checkUpdate->appUpdates.manual()
-                autoUpdate->appUpdates.toggle()
-                "正式净值提醒"->reminders()
-                "仅同步电脑数据"->runTask(false)
-                "手动输入配对码"->paste()
-                "解除配对并清空本机数据"->AlertDialog.Builder(this).setMessage("清除本机配对和缓存？电脑及云端不受影响。")
-                    .setNegativeButton("取消",null).setPositiveButton("清除"){_,_->Watch.configure(this,false);worker.execute{vault.clear()};welcome();status.text="已清除本机数据"}.show()
-                else->scan()
+        val panel=SettingsPanel("设置","完成")
+        if(paired){
+            panel.group("提醒与同步")
+            val mode=when{
+                !Watch.enabled(this)->"未开启"
+                !Watch.allowed(this)->"未允许通知"
+                Watch.fast->"快速监测中"
+                else->"智能监测中"
             }
-        }.show()
+            panel.item("正式净值提醒",mode){reminders()}
+            panel.item("仅同步电脑数据"){runTask(false)}
+        }
+        panel.group("电脑配对")
+        panel.item(if(paired)"重新扫码配对" else "扫描配对码"){scan()}
+        panel.item("手动输入配对码"){paste()}
+        panel.group("应用更新")
+        panel.item("检查更新",appUpdates.versionStatus){appUpdates.manual()}
+        panel.toggle("每日自动检查更新",appUpdates.daily).setOnCheckedChangeListener{_,on->appUpdates.setDailyCheck(on)}
+        if(paired){
+            panel.group("本机数据")
+            panel.item("解除配对并清空本机数据",danger=true){
+                AlertDialog.Builder(this).setMessage("清除本机配对和缓存？电脑及云端不受影响。")
+                    .setNegativeButton("取消",null).setPositiveButton("清除"){_,_->
+                        Watch.configure(this,false)
+                        evening=null
+                        worker.execute{vault.clear()};welcome();status.text="已清除本机数据"
+                    }.show()
+            }
+        }
+        panel.show()
     }
     private fun paste(){
         val input=EditText(this).apply{hint="粘贴电脑端配对码";inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD}
@@ -343,6 +440,53 @@ class MainActivity: Activity(){
         if(working)return
         if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED)requestPermissions(arrayOf(Manifest.permission.CAMERA),1)
         else startActivityForResult(Intent(this,ScanActivity::class.java),2)
+    }
+    private var visible=false
+    private var evening:JSONObject?=null
+    private val eveningStart=Runnable{applyDefaults()}
+    private fun applyDefaults(){
+        Watch.main.removeCallbacks(eveningStart)
+        if(!visible||!paired||working||isDestroyed||afterNotificationGrant!=null)return
+        val prefs=Watch.settings(this)
+        if(!prefs.getBoolean("enabled",true))return
+        if(!Watch.allowed(this)){
+            if(!prefs.contains("enabled")&&!prefs.getBoolean("asked",false)&&Build.VERSION.SDK_INT>=33&&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){
+                prefs.edit().putBoolean("asked",true).apply()
+                askNotifications{applyDefaults()}
+            }
+            return
+        }
+        try{
+            if(!prefs.contains("enabled")){
+                Watch.configure(this,true)
+                prefs.edit().putBoolean("amount",prefs.getBoolean("amount",true)).apply()
+                status.text="已开启净值提醒 · 通知中显示已确认收益"
+            }
+            if(!prefs.getBoolean("autoQuick",true))return
+            val now=Watch.now()
+            val start=now.toLocalDate().atTime(17,0).atZone(Watch.zone)
+            if(now.isBefore(start))Watch.main.postDelayed(eveningStart,Duration.between(now,start).toMillis()+500)
+            else Watch.requestQuick(this)
+        }catch(e:Exception){
+            status.text=if(Watch.enabled(this))"快速监测未启动，保留智能提醒" else "请在设置中重新开启净值提醒"
+        }
+    }
+    override fun onResume(){super.onResume();visible=true;applyDefaults()}
+    override fun onPause(){visible=false;Watch.main.removeCallbacks(eveningStart);super.onPause()}
+    private fun askNotifications(granted:()->Unit){
+        fun request(){
+            afterNotificationGrant=granted
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS),3)
+        }
+        // Android localizes the system sheet independently of the application.
+        if(android.content.res.Resources.getSystem().configuration.locales[0].language=="zh"){
+            request()
+            return
+        }
+        AlertDialog.Builder(this).setTitle("开启净值通知")
+            .setMessage("正式净值公布后，通知默认显示本次已确认收益。请在接下来的系统授权窗口点“允许”。可在设置中关闭金额显示。")
+            .setNegativeButton("暂不开启",null).setPositiveButton("继续授权"){_,_->request()}.show()
     }
     private var afterNotificationGrant:(()->Unit)?=null
     override fun onRequestPermissionsResult(requestCode:Int,permissions:Array<out String>,results:IntArray){
@@ -443,14 +587,20 @@ class MainActivity: Activity(){
                     val parts=mutableListOf("pair" to pair.code,"state" to state,"panel" to result)
                     if(previous=="null")parts.add("bulletin" to "{}")
                     vault.store(*parts.toTypedArray())
-                    if(load||!panel.optBoolean("samePortfolio"))Watch.settings(this@MainActivity).edit().remove("finished").apply()
+                    if(Watch.minute()<1020&&(load||!panel.optBoolean("samePortfolio")))Watch.settings(this@MainActivity).edit().remove("finished").apply()
                     val info=when{
                         panel.optJSONArray("funds")?.length()==0->"暂无基金，请在电脑添加并上传"
-                        count==0->"同步完成 · 点此设置净值提醒"
+                        count==0->"同步完成 · 点此查看净值提醒"
                         failed>0->"共 "+count+" 只，"+failed+" 只刷新失败，详情见基金对比"
                         else->"刷新完成 · 共 "+count+" 只"
                     }
-                    ui(token){if(previous=="null")Watch.manager(this@MainActivity).cancel(Watch.NEWS);render(panel);done(if(warning.isEmpty())info else warning+"，使用本地持仓 · "+if(load)info else "保留缓存")}
+                    ui(token){
+                        if(previous=="null")Watch.manager(this@MainActivity).cancel(Watch.NEWS)
+                        evening=panel.optJSONObject("watch")
+                        Watch.updateEvening(this@MainActivity,evening)
+                        render(panel)
+                        done(if(warning.isEmpty())info else warning+"，使用本地持仓 · "+if(load)info else "保留缓存")
+                    }
                 }catch(e:Exception){ui(token){done("未能保存本次数据，请检查手机存储空间")}}
             }
         }
@@ -459,17 +609,18 @@ class MainActivity: Activity(){
         navigation.alpha=1f
         Watch.foreground=false;working=false;handler.removeCallbacksAndMessages(null);engine?.destroy();engine=null
         settings.isEnabled=true;update.isEnabled=true;update.text=if(paired)"刷新数据" else "配对电脑";status.text=msg
+        applyDefaults()
     }
     override fun onStop(){Watch.listener=null;awayAt=SystemClock.elapsedRealtime();super.onStop()}
     override fun onStart(){
         super.onStart()
         appUpdates.onStart()
-        Watch.listener={panel->if(!working&&paired&&!isDestroyed){render(panel);status.text=Watch.settings(this).getString("last","正式净值已检查")}}
+        Watch.listener={panel->if(!working&&paired&&!isDestroyed){evening=panel.optJSONObject("watch");render(panel);status.text=Watch.settings(this).getString("last","正式净值已检查")}}
         if(paired&&awayAt>0&&!working){
             if(SystemClock.elapsedRealtime()-awayAt>60000)runTask(false)
             else worker.execute{
                 val cached=runCatching{vault.read("panel")?.let{JSONObject(it)}}.getOrNull()
-                runOnUiThread{if(!working&&!isDestroyed&&paired&&cached!=null)render(cached)}
+                runOnUiThread{if(!working&&!isDestroyed&&paired&&cached!=null){evening=cached.optJSONObject("watch");render(cached)}}
             }
         }
     }

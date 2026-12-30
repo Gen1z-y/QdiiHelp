@@ -144,12 +144,18 @@ function compare(){
  function picker(){
   const q=$('search').value.trim().toLowerCase();
   const visible=all.filter(f=>(f.code+' '+f.name).toLowerCase().includes(q));
-  $('count').textContent='找到 '+visible.length+' 只 · 已选 '+selected.size+' / 8 只';
-  const offset=$('picker').scrollTop;
-  $('picker').innerHTML=visible.map(f=>'<label class="'+f.type+'"><input type="checkbox" value="'+f.code+'" '+(selected.has(f.code)?'checked':'')+'><span>'+esc(f.name)+
+  $('picker').innerHTML=visible.map(f=>'<label class="'+f.type+'"><input type="checkbox" value="'+f.code+'"><span>'+esc(f.name)+
    '<small>'+f.code+' · '+fundsLabel(f)+(f.error?' · '+esc(f.error):'')+'</small></span></label>').join('')||'<p>未找到匹配的基金</p>';
-  $('picker').scrollTop=offset;
-  $('chosen').innerHTML=funds().map(f=>'<button class="'+f.type+'" value="'+f.code+'" aria-label="移除 '+esc(f.name)+'">'+f.code+' ×</button>').join('')+
+  selection();
+ }
+ function selection(){
+  const boxes=$('picker').querySelectorAll('input');
+  $('count').textContent='找到 '+boxes.length+' 只 · 已选 '+selected.size+' / 8 只';
+  for(const box of boxes){
+   box.checked=selected.has(box.value);
+   box.parentElement.classList.toggle('picked',box.checked);
+  }
+  $('chosen').innerHTML=funds().map(f=>'<button class="'+f.type+'" value="'+f.code+'" aria-label="移除 '+esc(f.name)+' '+f.code+'"><span>'+esc(f.name)+'</span><small>'+f.code+'</small></button>').join('')+
    (selected.size<2?'<p>请选择 2–8 只基金，未持仓也可对比。</p>':'');
  }
  function draw(note=''){
@@ -172,6 +178,7 @@ function compare(){
  }
  function expand(open){
   $('picker').hidden=!open;
+  $('toggle').setAttribute('aria-expanded',String(open));
   $('toggle').textContent=open?'收起列表':'选择基金';
  }
  $('toggle').onclick=()=>expand($('picker').hidden);
@@ -181,9 +188,12 @@ function compare(){
   const t=e.target;
   if(t.checked&&selected.size===8){t.checked=false;$('count').textContent='最多选择 8 只，请先移除一只';return;}
   if(t.checked)selected.add(t.value);else selected.delete(t.value);
-  picker();draw();
+  selection();draw();
  };
- $('chosen').onclick=e=>{if(e.target.value){selected.delete(e.target.value);picker();draw();}};
+ $('chosen').onclick=e=>{
+  const button=e.target.closest('button');
+  if(button){selected.delete(button.value);selection();draw();}
+ };
  $('ranges').innerHTML=[[30,'近1月'],[90,'近3月'],[180,'近6月'],[365,'近1年'],[1095,'近3年'],[1825,'近5年'],[0,'成立以来']]
   .map(([n,s])=>'<button value="'+n+'" class="'+(n===days?'active':'')+'">'+s+'</button>').join('');
  $('ranges').onclick=e=>{

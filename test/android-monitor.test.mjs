@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {publicationTarget,schedule,monitor} from '../android/monitor.mjs';
+import {publicationTarget,schedule,monitor,pendingTargets} from '../android/monitor.mjs';
 import {calculate} from '../android/engine.mjs';
 import {mobileData} from '../lib/mobile-data.mjs';
 
@@ -56,6 +56,22 @@ test('分批通知、按代码与净值日去重、仅持仓及无基线静默',
  const multi=await monitor(create(),[us,bond],{},get,date(24));
  assert.equal(multi.changes.length,2);
 });
+test('快速监测按监测范围判断，收齐即停，重新检查不会再次请求正式净值',async()=>{
+ const d=create(),now=date(24),funds=[us,bond];
+ const check=()=>pendingTargets(d,funds,now);
+ assert.deepEqual(check(),{remaining:2,stopped:false});
+ assert.deepEqual(pendingTargets(d,[],now),{remaining:0,stopped:true});
+ const first=await monitor(d,funds,{quick:true,heldOnly:true},async()=>[row('2026-12-23')],now);
+ assert.equal(first.stopped,true);
+ assert.deepEqual(check(),{remaining:1,stopped:false});
+ const last=await monitor(d,funds,{quick:true},async()=>[row('2026-12-24')],now);
+ assert.equal(last.stopped,true);
+ assert.deepEqual(check(),{remaining:0,stopped:true});
+ const repeat=await monitor(d,funds,{quick:true},async()=>{throw Error('不应联网')},date(24,'21:00'));
+ assert.equal(repeat.checked,0);
+ assert.equal(repeat.stopped,true);
+});
+
 test('错误数据或旧净值不能覆盖有效数据，不产生错误提醒',async()=>{
  for(const value of [[],[row('2026-12-20')],[row('2026-12-29')],[row('2026-12-23',-1)]]){
   const d=create(),before=structuredClone(d.history);
@@ -83,6 +99,7 @@ test('安卓休市补查只查净值，计入对应的正式收益，旧电脑�
   assert.equal(out.result.items[0].actualIncome,null);
   assert.equal(out.result.funds[0].waiting,true);
   assert.equal(out.result.report.remaining,0);
+  assert.deepEqual(out.result.watch,{slot:"2026-12-26pm",all:true,held:true});
   assert.match(out.result.report.amountText,/10.00/);
   assert.ok(urls.length>0&&urls.every(u=>u.includes('/lsjz')));
   const synced=await calculate(out.state,{...remote,revision:3},false);
@@ -108,6 +125,7 @@ test('手机首页与托盘采用同一净值日，美股休市且未持仓债�
   const remote={...await mobileData(data,c=>c===us.code?[prev]:[base,prev],()=>({})),revision:1};
   const {result}=await calculate(null,remote,false);
   assert.deepEqual(result.funds.map(f=>[f.date,f.estimate,f.waiting]),[['2026-12-25',null,true],[day,0,true],[day,.0001,true]]);
+  assert.equal(result.watch,null);
   assert.equal(result.items[0].estimateClosed,true);
   assert.equal(result.funds[2].estimateLabel,'缓存');
   assert.match(result.funds[1].estimateNote,/10:00/);

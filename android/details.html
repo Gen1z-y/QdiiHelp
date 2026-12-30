@@ -10,8 +10,9 @@
 <div id="compare" hidden>
 <section>
 <input type="search" autocomplete="off" id="search" placeholder="搜索基金名称或代码" aria-label="搜索基金">
-<div class="bar"><span id="count" role="status"></span><button id="toggle">收起列表</button></div>
-<div id="picker"></div><div id="chosen"></div>
+<div class="bar"><span id="count" role="status"></span><button id="toggle" aria-controls="picker" aria-expanded="true">收起列表</button></div>
+<div id="chosen"></div>
+<div id="picker"></div>
 </section>
 <div id="results" hidden>
 <section>

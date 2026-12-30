@@ -26,18 +26,16 @@ class AppUpdates(private val host:Activity,private val badge:(Boolean)->Unit){
             it.newerThan(installed) && it.digest.matches(Regex("[0-9a-f]{64}"))
         }
     }.getOrNull()
-    private val daily get()=prefs.getBoolean("daily",true)
+    val daily get()=prefs.getBoolean("daily",true)
     private fun today()=LocalDate.now(ZoneId.of("Asia/Shanghai")).toString()
     private fun available()=latest?.takeIf{it.newerThan(installed)}
     private fun ready()=available()?.takeIf{it.file(host).isFile}
-    val menu get()=when{
-        ready()!=null->"检查更新　·　待安装 "+ready()?.version
-        available()!=null->"检查更新　·　新版 "+available()?.version
-        else->"检查更新　·　当前 $installed"
+    val versionStatus get()=when{
+        ready()!=null->"待安装 "+ready()?.version
+        available()!=null->"新版 "+available()?.version
+        else->"当前 $installed"
     }
-    val autoMenu get()="每日自动检查更新　·　"+if(daily)"已开启" else "已关闭"
-    fun toggle(){
-        val enable=!daily
+    fun setDailyCheck(enable:Boolean){
         prefs.edit().putBoolean("daily",enable).apply()
         toast(if(enable)"每日首次打开时检查新版，仅显示红点" else "已关闭自动检查，可随时手动检查")
         if(enable)onStart()

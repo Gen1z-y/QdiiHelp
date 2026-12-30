@@ -43,6 +43,19 @@ export function schedule(data,view,now,quick=false){
  return {pending:true,due,slot,last,...t};
 }
 
+// A foreground refresh and a background poll must agree on which targets still need checks.
+export function pendingTargets(data,targets,now){
+ const remaining=[];
+ let stopped=true;
+ for(const view of targets){
+  const plan=schedule(data,view,now);
+  if(!plan.pending)continue;
+  remaining.push(view);
+  if(!plan.limited||data.monitor?.[view.code]?.slot!==plan.slot)stopped=false;
+ }
+ return {remaining:remaining.length,stopped};
+}
+
 export async function monitor(data,views,options,fetchRows,now=new Date()){
  const {quick,heldOnly}=options;
  const byCode=data.monitor??={};
@@ -98,10 +111,5 @@ export async function monitor(data,views,options,fetchRows,now=new Date()){
    track.slot=plan.slot;
   }
  },3);
- const remaining=targets.filter(v=>schedule(data,v,now,quick).pending);
- return {checked,failed,changes,remaining:remaining.length,total:targets.length,
-  stopped:!remaining.length||remaining.every(v=>{
-   const plan=schedule(data,v,now,quick);
-   return plan.limited&&byCode[v.code]?.slot===plan.slot;
-  })};
+ return {checked,failed,changes,total:targets.length,...pendingTargets(data,targets,now)};
 }

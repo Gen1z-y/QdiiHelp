@@ -3,7 +3,7 @@ import {mobileData,mergeMobile} from '../lib/mobile-data.mjs';
 import {navs,fundProfile} from '../lib/provider.mjs';
 import {withNavBatch} from '../lib/nav-source.mjs';
 
-import {monitor} from './monitor.mjs';
+import {monitor,pendingTargets} from './monitor.mjs';
 import {chinaDate} from '../lib/model.mjs';
 import {navEstimate} from '../lib/nav-observation.mjs';
 import {navSeries,portfolioSummary} from '../lib/portfolio.mjs';
@@ -14,7 +14,11 @@ function fundDetails(data,engine,panel){
  const now=new Date(),today=chinaDate(now),results=[];
  const rows=new Map([...panel.items,...panel.watchItems].map(row=>[row.code,row]));
  const income=new Set(panel.items.map(item=>item.code));
- const funds=engine.snapshotViews('auto',true).map(({view})=>{
+ const views=engine.snapshotViews('auto',true).map(({view})=>view);
+ const evening=(now.getUTCHours()+8)%24>=17;
+ const watch=evening?{slot:today+'pm',all:pendingTargets(data,views,now).stopped,
+  held:pendingTargets(data,views.filter(v=>income.has(v.code)),now).stopped}:null;
+ const funds=views.map(view=>{
   const {code,name,date,bond}=view;
   // Display the desktop observation. Notification catch-up has its own date.
   const row=rows.get(code);
@@ -43,7 +47,7 @@ function fundDetails(data,engine,panel){
  });
 
  const groups=incomeGroups(results).map(({name,group})=>({name,...portfolioSummary(group)})).filter(g=>g.count);
- return {layout:2,funds,portfolio:{...portfolioSummary(results),groups},hasCatalog:!!data.allCodes};
+ return {layout:2,funds,watch,portfolio:{...portfolioSummary(results),groups},hasCatalog:!!data.allCodes};
 }
 
 export async function calculate(local,remote,refresh,progress=()=>{},options=null){
@@ -109,9 +113,6 @@ export async function calculate(local,remote,refresh,progress=()=>{},options=nul
   const item=attempts.find(i=>i.code===row.code);
   row.error=item?.error??null;
   row.note=row.error||row.incomeNote||row.estimateNote||item?.modelError||'';
- }
- if(report){
-  report.duePlans=details.funds.filter(f=>f.position?.investment.entries.some(e=>e.date===chinaDate()&&e.status==='waiting')).length;
  }
  if(report?.changes.length){
   const amounts=report.changes.map(({code,date})=>{
