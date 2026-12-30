@@ -276,10 +276,10 @@ class MainActivity: Activity(){
             }
             body.addView(card,fill,wrap)
         }
-        fun hint(text:String){
-            body.addView(label(text,13,mute).apply{
+        fun hint(text:String):TextView{
+            return label(text,13,mute).apply{
                 setPadding(dp(4),dp(8),dp(4),dp(4));setLineSpacing(dp(3).toFloat(),1f)
-            },fill,wrap)
+            }.also{body.addView(it,fill,wrap)}
         }
         private fun row(){
             if(card.childCount>0)card.addView(View(this@MainActivity).apply{setBackgroundColor(color("#E6EEEE"))},
@@ -397,11 +397,46 @@ class MainActivity: Activity(){
     override fun onNewIntent(next:Intent){
         super.onNewIntent(next);setIntent(next);showNews()
     }
+    private var refreshSound:(()->Unit)?=null
+    private fun soundSettings(){
+        Watch.channels(this)
+        val panel=SettingsPanel("净值通知声音","完成")
+        val state=panel.hint("")
+        fun refresh(){state.text="当前状态 · "+Watch.soundStatus(this)}
+        refresh()
+        refreshSound={refresh()}
+        panel.dialog.setOnDismissListener{refreshSound=null}
+        panel.hint("测试使用「正式净值更新」的铃声。若听不到，请检查应用通知中的「声音」和该类别的铃声，以及手机音量和勿扰模式。")
+        fun openSettings(official:Boolean){
+            runCatching{startActivity(Watch.notificationSettings(this,official))}.recoverCatching{
+                startActivity(Watch.notificationSettings(this,false))
+            }.onFailure{Toast.makeText(this,"请在手机设置中打开 QdiiHelp 的通知管理",Toast.LENGTH_LONG).show()}
+        }
+        fun sendTest(){
+            if(!Watch.allowed(this)){
+                openSettings(Watch.manager(this).areNotificationsEnabled())
+                return
+            }
+            runCatching{Watch.testSound(this)}.onFailure{
+                Toast.makeText(this,"未能发送测试通知，请检查通知权限",Toast.LENGTH_LONG).show()
+            }
+        }
+        panel.button(action("发送测试通知"){
+            if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED&&
+                !Watch.settings(this).getBoolean("asked",false)){
+                Watch.settings(this).edit().putBoolean("asked",true).apply()
+                askNotifications{if(panel.dialog.isShowing){refresh();sendTest()}}
+            }else sendTest()
+        })
+        panel.button(action("应用通知设置",false){openSettings(false)})
+        panel.button(action("正式净值更新铃声",false){openSettings(true)})
+        panel.show()
+    }
     private fun preferences(){
         if(working)return
         val panel=SettingsPanel("设置","完成")
+        panel.group(if(paired)"提醒与同步" else "通知")
         if(paired){
-            panel.group("提醒与同步")
             val mode=when{
                 !Watch.enabled(this)->"未开启"
                 !Watch.allowed(this)->"未允许通知"
@@ -409,8 +444,9 @@ class MainActivity: Activity(){
                 else->"智能监测中"
             }
             panel.item("正式净值提醒",mode){reminders()}
-            panel.item("仅同步电脑数据"){runTask(false)}
         }
+        panel.item("净值通知声音",Watch.soundStatus(this)){soundSettings()}
+        if(paired)panel.item("仅同步电脑数据"){runTask(false)}
         panel.group("电脑配对")
         panel.item(if(paired)"重新扫码配对" else "扫描配对码"){scan()}
         panel.item("手动输入配对码"){paste()}
@@ -472,7 +508,7 @@ class MainActivity: Activity(){
             status.text=if(Watch.enabled(this))"快速监测未启动，保留智能提醒" else "请在设置中重新开启净值提醒"
         }
     }
-    override fun onResume(){super.onResume();visible=true;applyDefaults()}
+    override fun onResume(){super.onResume();visible=true;applyDefaults();refreshSound?.invoke()}
     override fun onPause(){visible=false;Watch.main.removeCallbacks(eveningStart);super.onPause()}
     private fun askNotifications(granted:()->Unit){
         fun request(){

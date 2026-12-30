@@ -4,6 +4,9 @@ import android.app.*
 import android.app.job.*
 import android.content.*
 import android.os.*
+import android.media.AudioManager
+import android.media.RingtoneManager
+import android.provider.Settings
 import android.webkit.*
 import java.time.*
 import java.time.format.DateTimeFormatter
@@ -14,6 +17,7 @@ object Watch {
     const val JOB=17011
     const val QUICK=17012
     const val NEWS=17013
+    private const val SOUND_TEST=17015
     const val OPEN="cn.qdiihelp.mobile.NAV"
     private const val channel="official"
     private const val live="watch"
@@ -33,8 +37,43 @@ object Watch {
     @Volatile var foreground=false
     @Volatile var current:Poll?=null
     fun channels(c:Context){
-        manager(c).createNotificationChannel(NotificationChannel(channel,"正式净值更新",NotificationManager.IMPORTANCE_DEFAULT))
-        manager(c).createNotificationChannel(NotificationChannel(live,"快速监测状态",NotificationManager.IMPORTANCE_LOW))
+        val manager=manager(c)
+        // Keep both IDs stable so upgrades preserve the user's sound and silence choices.
+        if(manager.getNotificationChannel(channel)==null){
+            manager.createNotificationChannel(NotificationChannel(channel,"正式净值更新",NotificationManager.IMPORTANCE_DEFAULT).apply{
+                setSound(Settings.System.DEFAULT_NOTIFICATION_URI,Notification.AUDIO_ATTRIBUTES_DEFAULT)
+            })
+        }
+        if(manager.getNotificationChannel(live)==null){
+            manager.createNotificationChannel(NotificationChannel(live,"快速监测状态",NotificationManager.IMPORTANCE_LOW).apply{
+                setSound(null,null)
+            })
+        }
+    }
+    fun soundStatus(c:Context):String{
+        val manager=manager(c)
+        if(!manager.areNotificationsEnabled())return "未允许通知"
+        val official=manager.getNotificationChannel(channel)?:return "尚未设置"
+        if(official.importance==NotificationManager.IMPORTANCE_NONE)return "类别已关闭"
+        if(official.importance<NotificationManager.IMPORTANCE_DEFAULT||official.sound==null)return "类别已静音"
+        if(official.sound==Settings.System.DEFAULT_NOTIFICATION_URI&&
+            runCatching{RingtoneManager.getActualDefaultRingtoneUri(c,RingtoneManager.TYPE_NOTIFICATION)==null}.getOrDefault(false))return "默认铃声为空"
+        val audio=c.getSystemService(AudioManager::class.java)
+        if(audio.ringerMode!=AudioManager.RINGER_MODE_NORMAL)return "静音或振动模式"
+        if(audio.getStreamVolume(AudioManager.STREAM_NOTIFICATION)==0)return "通知音量为零"
+        return "类别已设铃声"
+    }
+    fun notificationSettings(c:Context,official:Boolean):Intent{
+        val intent=if(official)Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_CHANNEL_ID,channel) else Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+        return intent.putExtra(Settings.EXTRA_APP_PACKAGE,c.packageName)
+    }
+    fun testSound(c:Context){
+        manager(c).notify(SOUND_TEST,Notification.Builder(c,channel)
+            .setSmallIcon(android.R.drawable.stat_notify_more)
+            .setContentTitle("净值通知声音测试")
+            .setContentText("这是测试通知，不涉及实际净值或收益。")
+            .setTimeoutAfter(15000L).setAutoCancel(true).setContentIntent(open(c,false)).build())
     }
     fun configure(c:Context,on:Boolean){
         val scheduler=c.getSystemService(JobScheduler::class.java)
