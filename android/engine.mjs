@@ -19,7 +19,7 @@ function fundDetails(data,engine,panel){
  const watch=evening?{slot:today+'pm',all:pendingTargets(data,views,now).stopped,
   held:pendingTargets(data,views.filter(v=>income.has(v.code)),now).stopped}:null;
  const funds=views.map(view=>{
-  const {code,name,date,bond}=view;
+  const {code,name,date}=view;
   // Display the desktop observation. Notification catch-up has its own date.
   const row=rows.get(code);
   const waiting=!row.actualTo&&!Number.isFinite(row.actualIncome);
@@ -28,7 +28,7 @@ function fundDetails(data,engine,panel){
   const interval=!Number.isFinite(actual?.dailyReturn)&&Number.isFinite(actual?.intervalReturn);
   const from=actual?.returnFrom??actual?.previousDate,to=actual?.returnTo??actual?.date??date;
   const stats=data.comparison?.[code];
-  const fund={code,name,date,group:incomeGroup(view),waiting,hasPlan:!!data.portfolioEntries[code]?.plans?.length,type:bond?'bond':view.index||view.indexQuote?'index':'stock',
+  const fund={code,name,date,group:incomeGroup(view),waiting,hasPlan:!!data.portfolioEntries[code]?.plans?.length,type:row.fundType,
    estimate:row.estimate,estimateClosed:row.estimateClosed,estimateLabel:row.estimateLabel,estimateNote:row.estimateNote,
    period:navPeriodLabel({...estimate,from:row.estimateFrom,to:row.estimateTo??date},date),actual:row.actual,
    published:interval&&from&&from!==to?from+' → '+to:to,

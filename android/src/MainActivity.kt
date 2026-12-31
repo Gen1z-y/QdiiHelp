@@ -173,9 +173,9 @@ class MainActivity: Activity(){
         paired=true;list.removeAllViews()
         times.text="电脑上传 "+textDate(panel.optString("exportedAt"))+"   ·   手机刷新 "+textDate(panel.optString("pricedAt"))
         fun total(title:String,obj:JSONObject,main:Boolean){
-            val bg=when(title){"美股"->"#EEF4FF";"债基"->"#EEF8F2";else->if(main)"#E6F4F3" else "#F1FAF8"}
+            val bg=when(title){"美股"->"#EEF4FF";"债基"->"#EEF8F2";"其他"->"#FFF6E5";else->if(main)"#E6F4F3" else "#F1FAF8"}
             val row=lane().apply{setBackgroundColor(color(bg));setPadding(dp(12),dp(7),dp(12),dp(7))}
-            row.part(label(title,if(main)16 else 14,when(title){"美股"->"#285A9B";"债基"->"#117455";else->teal},main),1.9f)
+            row.part(label(title,if(main)16 else 14,when(title){"美股"->"#285A9B";"债基"->"#117455";"其他"->"#865509";else->teal},main),1.9f)
             for(key in listOf("estimate","actual")){
                 val x=obj.getJSONObject(key).optDouble("value")
                 val amount=if(key=="actual"&&!x.isFinite()&&obj.optInt("pending")>0)"待公布" else number(x)
@@ -212,8 +212,8 @@ class MainActivity: Activity(){
             val title=r.optString("name")
             val first=column().apply{
                 setPadding(dp(11),dp(7),dp(4),dp(7))
-                setBackgroundColor(color(when(type){"index"->"#ECF3FF";"bond"->"#EAF7F0";else->white}))
-                addView(label(title,13,when(type){"index"->"#295994";"bond"->"#126545";else->"#734697"},true).apply{
+                setBackgroundColor(color(when(type){"index"->"#ECF3FF";"bond"->"#EAF7F0";"other"->"#FFF6E5";else->white}))
+                addView(label(title,13,when(type){"index"->"#295994";"bond"->"#126545";"other"->"#865509";else->"#734697"},true).apply{
                     maxLines=1;ellipsize=TextUtils.TruncateAt.END},fill,wrap)
                 addView(label(r.optString("code")+"  ·  "+r.optString("date"),11,mute).fit(11,9).apply{setPadding(0,dp(4),0,0)},fill,wrap)
             }

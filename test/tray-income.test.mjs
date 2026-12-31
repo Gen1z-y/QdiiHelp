@@ -131,3 +131,19 @@ test('根据跟踪指数和已知敞口识别美股，其他市场不混入美�
  assert.deepEqual(snap.breakdown.map(g=>[g.name,g.actual.value]),[['美股',220],['其他',660]]);
  assert.equal(snap.total.actual.value,880);
 });
+
+test('首页和托盘给非美股指数和联接基金单独着色，保留普通股票类型',async()=>{
+ const {fundType}=await import('../public/holdings-ui.js');
+ for(const [view,expected] of [
+  [{name:'南方标普红利低波50ETF联接A',index:true},'other'],
+  [{name:'沪深300指数',index:true,plan:{exposure:{known:true,markets:['CN']}}},'other'],
+  [{name:'恒生科技ETF联接',index:true},'other'],
+  [{name:'天弘纳斯达克100指数发起(QDII)D',index:true},'index'],
+  [{name:'美股指数联接',index:true,plan:{exposure:{known:true,markets:['US']}}},'index'],
+  [{name:'全球精选股票',plan:{exposure:{known:true,markets:['US','HK']}}},'stock'],
+  [{name:'债券指数',index:true,bond:true},'bond']
+ ]){
+  assert.equal(fundType(view),expected,view.name);
+  assert.equal(rows({view}).fundType,expected,view.name);
+ }
+});

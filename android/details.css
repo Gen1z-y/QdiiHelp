@@ -26,10 +26,12 @@ input[type=search]{width:100%;padding:10px;border:1px solid #bfd5d5;border-radiu
 #picker .picked{box-shadow:inset 0 0 0 1px var(--fund-accent)}
 #compare .index{--fund-bg:#eef4ff;--fund-edge:#9db7e8;--fund-accent:#587dc6}
 #compare .bond{--fund-bg:#eef8f2;--fund-edge:#a6cdb8;--fund-accent:#519477}
+#compare .other{--fund-bg:#fff6e5;--fund-edge:#e7c689;--fund-accent:#bf811e}
 #compare .stock{--fund-bg:#fff;--fund-edge:#d8dfed;--fund-accent:#b4a3ce}
 small{display:block;font-weight:400}
 .bond{background:#eaf7f0;color:#126545}
 .index{background:#ecf3ff;color:#295994}
+.other{background:#fff6e5;color:#865509}
 .stock{background:white;color:#734697}
 #chosen{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));gap:6px;margin-top:9px}
 #ranges{display:flex;flex-wrap:wrap;margin-top:9px}
@@ -70,4 +72,4 @@ details[open] summary:after{content:"收起 −"}
 #portfolio nav button{flex:1;white-space:nowrap;padding:8px 3px;background:transparent;color:#405675}
 #portfolio nav [aria-pressed=true]{background:white;color:#1558ca;box-shadow:0 1px 5px #14285c15}
 #portfolio .dot{display:inline-block;width:8px;height:8px;margin-right:6px}
-.us{background:#5580ca}.debt{background:#419f80}
+.us{background:#5580ca}.debt{background:#419f80}.dot.other{background:#bf811e}

@@ -22,7 +22,7 @@ function section(title,labels,show){
  $('reset').style.visibility='hidden';
  const pane=$('portfolio');
  pane.hidden=false;
- pane.innerHTML='<nav>'+labels.map((s,i)=>'<button data-tab="'+i+'">'+(s==='美股'?'<i class="dot us"></i>':s==='债基'?'<i class="dot debt"></i>':'')+s+'</button>').join('')+'</nav><div id="cards"></div>';
+ pane.innerHTML='<nav>'+labels.map((s,i)=>'<button data-tab="'+i+'">'+(s==='美股'?'<i class="dot us"></i>':s==='债基'?'<i class="dot debt"></i>':s==='其他'?'<i class="dot other"></i>':'')+s+'</button>').join('')+'</nav><div id="cards"></div>';
  const tabs=pane.querySelectorAll('[data-tab]');
  function select(i){
   tabs.forEach((b,k)=>b.setAttribute('aria-pressed',String(k===i)));

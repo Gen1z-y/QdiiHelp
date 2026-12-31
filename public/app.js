@@ -1,7 +1,7 @@
 import {bondReferenceState} from './bond-reference-display.js?v=20261223-bond-day';
 import {requestJson,readLines,mountOperations,refreshSummary,refreshFailureNotice,confirmFundAction} from './request.js?v=20261221-refresh';
 import {reliability,reliabilityPanel,bondErrorPanel} from './forecast-details.js?v=20261228-etf';
-import {feederTarget,pageRows,pagination,holdingsRows,holdingsResultRow,holdingsReadState,holdingsComparison,holdingsAnnouncementLinks,holdingsDateSummary,holdingsUpdatedFunds} from './holdings-ui.js?v=20261228-holdings';
+import {fundType,feederTarget,pageRows,pagination,holdingsRows,holdingsResultRow,holdingsReadState,holdingsComparison,holdingsAnnouncementLinks,holdingsDateSummary,holdingsUpdatedFunds} from './holdings-ui.js?v=20261231-colors';
 import {forecastChart,detailHistoryChart} from './forecast-chart.js?v=20261022-period';
 import {forecastInputs,fundFxImpact,accuracyPanel,contributionPanel,indexContributionRows,quoteStatusBadge,dateStatus,navPeriodLabel,estimateLabel,intervalNote,observationPanel} from './forecast-details.js?v=20261228-etf';
 const $=s=>document.querySelector(s);
@@ -16,7 +16,7 @@ function orderedGroupFunds(funds,group,query=''){
  if(sortMode!=='manual')return list.sort(sorters[sortMode]??sorters.estimate);
  return group==='watch'?list.sort((a,b)=>Number(preferredWatchFund(b))-Number(preferredWatchFund(a))):list;
 }
-const fundTypeClass=f=>f.bond?'bondcard':f.index||f.indexQuote?'indexcard':'stockcard';
+const fundTypeClass=f=>fundType(f)+'card';
 const time=s=>s?new Date(s).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false}):'—';
 let items=[],selected=null,busy=false,activeDate='',sequence=0,holdingsBusy=false,forceRefreshing=false;
 const comparing=new Set();
@@ -766,7 +766,7 @@ async function ledgerApi(url,options){
  const data=await api(url,options);
  if(data?.items){
   const types=new Map(items.map(f=>[f.code,fundTypeClass(f)]));
-  for(const item of data.items)item.cardClass=types.get(item.code)??'';
+  for(const item of data.items)item.cardClass=types.get(item.code)??fundTypeClass({...item,bond:item.incomeGroup==='债基'});
  }
  return data;
 }

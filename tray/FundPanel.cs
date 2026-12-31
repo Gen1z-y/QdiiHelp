@@ -371,14 +371,16 @@ internal sealed class FundPanel : Form
                 if (group.pending > 0) tip += "，待公布 " + group.pending + " 只";
                 string actual = !group.actual.value.HasValue && group.pending > 0 ? "待公布" : Money(group.actual.value);
                 var groupColor = group.name == "美股" ? ColorTranslator.FromHtml("#587dc6") :
-                    group.name == "债基" ? ColorTranslator.FromHtml("#519477") : Accent;
+                    group.name == "债基" ? ColorTranslator.FromHtml("#519477") :
+                    group.name == "其他" ? ColorTranslator.FromHtml("#865509") : Accent;
                 var name = AddCell(0, row, group.name, groupColor, tip);
                 name.Padding = new Padding(24, 0, 12, 0);
                 var estimateCell = AddCell(1, row, Money(group.estimate.value), IncomeColor(group.estimate.value), tip);
                 var actualCell = AddCell(2, row, actual, IncomeColor(group.actual.value), tip);
                 name.BackColor = estimateCell.BackColor = actualCell.BackColor = group.name == "美股" ?
                     ColorTranslator.FromHtml("#eef4ff") : group.name == "债基" ?
-                    ColorTranslator.FromHtml("#eef8f2") : Color.FromArgb(241, 249, 248);
+                    ColorTranslator.FromHtml("#eef8f2") : group.name == "其他" ?
+                    ColorTranslator.FromHtml("#fff6e5") : Color.FromArgb(241, 249, 248);
                 row++;
             }
         }
@@ -429,6 +431,11 @@ internal sealed class FundPanel : Form
         {
             nameCell.BackColor = ColorTranslator.FromHtml("#eef8f2");
             nameCell.TypeAccent = ColorTranslator.FromHtml("#519477");
+        }
+        else if (item.fundType == "other")
+        {
+            nameCell.BackColor = ColorTranslator.FromHtml("#fff6e5");
+            nameCell.TypeAccent = ColorTranslator.FromHtml("#bf811e");
         }
         else if (item.fundType == "stock")
         {

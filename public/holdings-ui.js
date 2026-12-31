@@ -7,6 +7,16 @@ function isUsIndexFund({bond,index,indexQuote,plan,name}){
  return !!plan?.indexMarketClosed||['NDX','SPX','IXIC'].includes(indexQuote?.id)||
   /纳斯达克|纳指|NASDAQ|标普\s*500|S&P\s*500|道琼斯|美股/i.test(name??'');
 }
+// Display type stays independent from income grouping, including for active equity funds.
+export function fundType(f){
+ if(f.bond)return 'bond';
+ if(f.holdingsTargetCode)return 'other';
+ const index=f.index||f.indexQuote||/指数|联接/.test(f.name??'');
+ if(!index)return 'stock';
+ if(isUsIndexFund({...f,index:true}))return 'index';
+ // Keep the existing placeholder color until a name or market arrives.
+ return !f.name&&!f.plan?.exposure?.known?'index':'other';
+}
 // Older desktop servers only supported 008163.
 export const feederTarget=f=>f.holdingsTargetCode??(f.code==='008163'?'515450':null);
 export function holdingsRows(funds,report){

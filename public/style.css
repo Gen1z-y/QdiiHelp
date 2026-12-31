@@ -17,8 +17,9 @@ body{background:#edf0f7;color:#222c45}header{border-color:#d8deea}.mark,.dark{ba
 .s4{color:#b38300}.s5{color:#c34f88}.s6{color:#168eaa}.s7{color:#596579}
 .indexcard,[data-income-group="美股"],.pfSwitch [data-group="美股"]{--fund-bg:#eef4ff;--fund-edge:#9db7e8;--fund-accent:#587dc6}
 .bondcard,[data-income-group="债基"],.pfSwitch [data-group="债基"]{--fund-bg:#eef8f2;--fund-edge:#a6cdb8;--fund-accent:#519477}
+.othercard,[data-income-group="其他"],.pfSwitch [data-group="其他"]{--fund-bg:#fff6e5;--fund-edge:#e7c689;--fund-accent:#bf811e}
 .stockcard{--fund-bg:#fff;--fund-edge:#d8dfed;--fund-accent:#b4a3ce}
-:is(.fundcard,#comparePicker label,#compareSelected button):is(.indexcard,.bondcard,.stockcard){background:var(--fund-bg);border-color:var(--fund-edge);border-top:4px solid var(--fund-accent)}
+:is(.fundcard,#comparePicker label,#compareSelected button):is(.indexcard,.bondcard,.stockcard,.othercard){background:var(--fund-bg);border-color:var(--fund-edge);border-top:4px solid var(--fund-accent)}
 .fundGroup{margin:18px 0;padding:0 18px 4px}
 .fundGroup>.sectionhead{padding:16px 0 0}
 .fundGroup h3{margin:0}
@@ -376,7 +377,7 @@ input[type=search]::-webkit-search-cancel-button{display:none}
 .pfSubtotal,.pfRow,.icFund{background:var(--fund-bg,white);box-shadow:inset 4px 0 var(--fund-accent,transparent)}
 .pfList,.pfBreakdown{overflow:hidden}
 .icFund{font-size:13px;overflow-wrap:anywhere;padding:10px 12px;margin-top:6px;border:1px solid var(--fund-edge,#e5ebf4);border-radius:8px}
-.icSplit>[data-income-group]::before,.pfSwitch :is([data-group="美股"],[data-group="债基"])::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--fund-accent);margin-right:5px;vertical-align:1px}
+.icSplit>[data-income-group]::before,.pfSwitch :is([data-group="美股"],[data-group="债基"],[data-group="其他"])::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--fund-accent);margin-right:5px;vertical-align:1px}
 .pfSubtotal strong{display:block;font-size:17px;overflow-wrap:anywhere}
 @media(max-width:800px){
  .pfSubtotal{grid-template-columns:repeat(2,minmax(0,1fr));padding:12px;gap:8px 10px}
