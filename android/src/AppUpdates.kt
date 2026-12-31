@@ -123,12 +123,32 @@ class AppUpdates(private val host:Activity,private val badge:(Boolean)->Unit){
             newer->"发现新版本 "+r.version
             else->"已是最新版本"
         }
-        val info=StringBuilder("当前版本 $installed")
-        if(newer)info.append(String.format(Locale.US,"　·　%.1f MB",r.size/1048576.0))
-        if((newer||r.version==installed)&&r.notes.isNotBlank())info.append("\n\n").append(r.notes)
-        info.append("\n\n来源：GitHub · Gen1z-y/QdiiHelp")
-        if(newer)info.append(if(cached)"\n安装包已校验，安装时由系统确认。" else "\n覆盖安装，保留配对和提醒设置。")
-        val b=AlertDialog.Builder(host).setTitle(title).setMessage(info)
+        val data=org.json.JSONObject().put("installed",installed)
+            .put("size",if(newer)String.format(Locale.US,"安装包 %.1f MB",r.size/1048576.0) else "")
+            .put("notes",if(newer||r.version==installed)r.notes else "")
+            .put("hint",when{
+                cached->"安装包已校验，安装时由系统确认。"
+                newer->"覆盖安装，保留配对和提醒设置。"
+                else->""
+            })
+        val encoded=android.util.Base64.encodeToString(data.toString().toByteArray(),android.util.Base64.NO_WRAP)
+        val html=host.assets.open("release-notes.html").bufferedReader().use{it.readText()}
+            .replace("RELEASE_DATA_BASE64",encoded)
+        val notes=android.webkit.WebView(host).apply{
+            settings.allowFileAccess=false
+            settings.allowContentAccess=false
+            settings.blockNetworkLoads=true
+            settings.javaScriptEnabled=true
+            webViewClient=object:android.webkit.WebViewClient(){
+                override fun shouldOverrideUrlLoading(view:android.webkit.WebView,request:android.webkit.WebResourceRequest)=true
+            }
+            loadDataWithBaseURL("https://qdii.invalid/",html,"text/html","UTF-8",null)
+        }
+        val metrics=host.resources.displayMetrics
+        val height=minOf((430*metrics.density).toInt(),(metrics.heightPixels*.55f).toInt())
+        val frame=FrameLayout(host).apply{addView(notes,-1,height)}
+        val b=AlertDialog.Builder(host).setTitle(title).setView(frame)
+            .setOnDismissListener{frame.removeView(notes);notes.destroy()}
         if(newer){
             b.setNegativeButton(if(cached)"稍后安装" else "稍后再说",null)
             b.setPositiveButton(if(cached)"去安装" else "立即下载"){_,_->transfer(r,cached)}

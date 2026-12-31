@@ -62,8 +62,7 @@ fun latestAndroid(json:String):AppRelease{
     require(size in 1..67108864L && Regex("sha256:[0-9a-f]{64}").matches(hash))
     val notes=if(item.isNull("body"))"" else item.getString("body").lineSequence()
         .filterNot{it.trimStart().startsWith("SHA-256",true)}
-        .map{it.trim().trimStart('#').trim().replaceFirst(Regex("^[-*] "),"• ")}
-        .joinToString("\n").trim().take(4000)
+        .joinToString("\n").trim().take(16000)
     val id=asset.getLong("id")
     require(id>0)
     val release=AppRelease(version,size,hash.substringAfter(':'),notes,id)

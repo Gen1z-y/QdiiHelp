@@ -19,7 +19,7 @@ fun main(){
     val result=latestAndroid((ignored+listOf(current,release("1.1.9"))).joinToString(",","[","]"))
     check(result.version=="1.1.10" && result.newerThan("1.1.9"))
     check(!result.newerThan("1.2.0") && !result.newerThan("1.1.10"))
-    check(result.notes.contains("优化显示") && !result.notes.contains(hash))
+    check(result.notes=="### 更新日志\n\n- 优化显示" && !result.notes.contains(hash))
     for(bad in listOf(current.replace("Gen1z-y","other"),current.replace(hash,"0"),
         current.replace("uploaded","new"),current.replace("QdiiHelp.apk","other.apk"),
         current.replace("size\":3","size\":0"),current.replace("size\":3","size\":999999999"))){

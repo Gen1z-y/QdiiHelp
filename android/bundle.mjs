@@ -41,3 +41,14 @@ const details=await build({absWorkingDir:process.cwd(),entryPoints:['details.mjs
 const html=fs.readFileSync('details.html','utf8').replace('/* STYLE */',()=>fs.readFileSync('details.css','utf8'))
  .replace('/* SCRIPT */',()=>details.outputFiles[0].text);
 fs.writeFileSync('out/assets/details.html',html);
+
+const notes=await build({absWorkingDir:process.cwd(),entryPoints:['release-view.mjs'],bundle:true,platform:'browser',target:'chrome100',
+ minify:true,write:false,legalComments:'inline'});
+const template=fs.readFileSync('release-notes.html','utf8').replace('/* BUNDLE */',()=>notes.outputFiles[0].text);
+fs.writeFileSync('out/assets/release-notes.html',template);
+const licenses=['markdown-it','argparse','entities','linkify-it','mdurl','punycode.js','uc.micro'].map(name=>{
+ const dir=path.join('node_modules',name);
+ const file=fs.readdirSync(dir).find(f=>/^LICENSE/i.test(f));
+ return name+'\n'+fs.readFileSync(path.join(dir,file),'utf8');
+});
+fs.writeFileSync('out/assets/markdown-licenses.txt',licenses.join('\n\n'));

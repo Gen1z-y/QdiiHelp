@@ -1,1 +1,1 @@
-{"name":"qdii-android-build","private":true,"type":"module","devDependencies":{"esbuild":"0.25.12"}}
+{"name":"qdii-android-build","private":true,"type":"module","devDependencies":{"esbuild":"0.25.12","markdown-it":"14.5.0"}}

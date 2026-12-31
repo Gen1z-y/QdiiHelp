@@ -33,6 +33,7 @@ object Watch {
     fun manager(c:Context)=c.getSystemService(NotificationManager::class.java)
     fun allowed(c:Context)=manager(c).areNotificationsEnabled() && manager(c).getNotificationChannel(channel)?.importance!=NotificationManager.IMPORTANCE_NONE
     var listener:((JSONObject)->Unit)?=null
+    var quickTick:(()->Unit)?=null
     @Volatile var fast=false
     @Volatile var foreground=false
     @Volatile var current:Poll?=null
@@ -80,6 +81,7 @@ object Watch {
         if(!on){
             current?.cancel()
             scheduler.cancel(JOB)
+            NavWake.cancel(c)
             c.stopService(Intent(c,FastWatch::class.java))
             manager(c).cancel(NEWS)
             settings(c).edit().clear().apply()
@@ -91,6 +93,7 @@ object Watch {
                 check(scheduler.schedule(job)==JobScheduler.RESULT_SUCCESS)
             }
             settings(c).edit().putBoolean("enabled",true).apply()
+            NavWake.schedule(c)
         }
     }
     fun slot()=now().toLocalDate().toString()+if(minute()>=1020)"pm" else "am"
@@ -117,7 +120,11 @@ object Watch {
         if(watch.optBoolean(scope)){
             prefs.edit().putString("finished",session).apply()
             c.stopService(Intent(c,FastWatch::class.java))
-        }else prefs.edit().remove("finished").apply()
+            NavWake.schedule(c)
+        }else if(prefs.getString("finished",null)==session){
+            prefs.edit().remove("finished").apply()
+            NavWake.schedule(c)
+        }
     }
     fun shouldRun(c:Context):Boolean{
         val m=minute()
@@ -153,22 +160,30 @@ object Watch {
         val save=prefs.edit().putString("last",text)
         if(r.getBoolean("stopped")||minute()<540&&r.getInt("failed")==0)save.putString("finished",slot())
         save.apply()
+        NavWake.schedule(c)
         if(!allowed(c)||!enabled(c))return
         if(count==0)return
         val amount=if(prefs.getBoolean("amount",false))r.optString("amountText","") else ""
         val title=if(left==0)"本轮已全部公布 · 新增 "+count+" 只" else count.toString()+" 只基金正式净值已更新"
         val body=amount.ifBlank{"点按查看更新明细"}+" · 待公布 "+left+" 只"
+        val publicNotice=Notification.Builder(c,channel).setSmallIcon(android.R.drawable.stat_notify_more)
+            .setContentTitle("正式净值已更新").setContentText("解锁后查看明细").build()
         manager(c).notify(NEWS,Notification.Builder(c,channel).setSmallIcon(android.R.drawable.stat_notify_more)
+            .setPublicVersion(publicNotice)
             .setVisibility(Notification.VISIBILITY_PRIVATE).setContentTitle(title).setContentText(body)
             .setAutoCancel(true).setContentIntent(open(c,true)).build())
+        val screen=if(c.getSystemService(PowerManager::class.java).isInteractive)"亮屏" else "熄屏"
+        prefs.edit().putString("lastNotice",clock()+"  已向系统发送净值通知（"+screen+"）").apply()
     }
 }
 
 // The same engine as the dashboard, without pairing data or a WebDAV request.
 // Only official NAV endpoints may be contacted from a scheduled job.
-class Poll(val context:Context,private val quick:Boolean,val complete:(Boolean)->Unit){
+class Poll(val context:Context,private val quick:Boolean,
+           private val alarmRetry:(()->Unit)?=null,val complete:(Boolean)->Unit){
     private var web:WebView?=null
     @Volatile private var done=false
+    private var wakeLock:PowerManager.WakeLock?=null
     private val timeout=Runnable{
         Watch.settings(context).edit().putString("last",Watch.clock()+"  检查超时，稍后重试").apply()
         finish(false)
@@ -177,7 +192,12 @@ class Poll(val context:Context,private val quick:Boolean,val complete:(Boolean)-
     private val slot=Watch.slot()
     fun start(){
         Watch.current=this
-        Watch.main.postDelayed(timeout,95000L)
+        val limit=if(alarmRetry!=null)8000L else 95000L
+        if(quick||alarmRetry!=null)wakeLock=runCatching{
+            context.getSystemService(PowerManager::class.java)
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"QdiiHelp:NavCheck").apply{acquire(limit+1000L)}
+        }.getOrNull()
+        Watch.main.postDelayed(timeout,limit)
         Watch.io.execute{
             try{
                 val vault=Vault(context)
@@ -203,13 +223,15 @@ class Poll(val context:Context,private val quick:Boolean,val complete:(Boolean)-
             }catch(e:Exception){Watch.main.post{finish(false)}}
         }
     }
-    fun cancel(){finish(false)}
-    private fun finish(end:Boolean){
+    fun cancel(){finish(false,false)}
+    private fun finish(end:Boolean,retry:Boolean=!end){
         if(done)return
         done=true
         Watch.main.removeCallbacks(timeout)
+        wakeLock?.let{if(it.isHeld)runCatching{it.release()}};wakeLock=null
         web?.destroy();web=null
         if(Watch.current===this)Watch.current=null
+        if(retry)runCatching{alarmRetry?.invoke()}
         complete(end)
     }
     private inner class Bridge(val data:String){
@@ -252,7 +274,7 @@ class Poll(val context:Context,private val quick:Boolean,val complete:(Boolean)-
                         if(!done){
                             runCatching{Watch.report(c,report)}
                             if(report.getInt("checked")>0)Watch.listener?.invoke(panel)
-                            finish(report.getBoolean("stopped"))
+                            finish(report.getBoolean("stopped"),report.getInt("failed")>0)
                         }
                     }
                 }catch(e:Exception){Watch.main.post{finish(false)}}
@@ -263,13 +285,22 @@ class Poll(val context:Context,private val quick:Boolean,val complete:(Boolean)-
 
 class NavJob:JobService(){
     private var poll:Poll?=null
+    private var activeJob:Int?=null
     override fun onStartJob(params:JobParameters):Boolean{
         if(Watch.fast||!Watch.shouldRun(this))return false
-        poll=Poll(applicationContext,false){if(poll!=null){poll=null;jobFinished(params,false)}}
+        activeJob=params.jobId
+        poll=Poll(applicationContext,false){
+            if(poll!=null){
+                poll=null;activeJob=null
+                jobFinished(params,false)
+            }
+        }
         poll!!.start()
         return true
     }
     override fun onStopJob(params:JobParameters):Boolean{
+        if(params.jobId!=activeJob)return false
+        activeJob=null
         val old=poll;poll=null;old?.cancel()
         return false
     }
@@ -277,6 +308,8 @@ class NavJob:JobService(){
 
 class FastWatch:Service(){
     private var poll:Poll?=null
+    private var until=0L
+    private var due=0L
     private val expire=Runnable{stopSelf()}
     private val tick=Runnable{runCheck()}
     override fun onBind(intent:Intent?)=null
@@ -289,28 +322,41 @@ class FastWatch:Service(){
             val prefs=Watch.settings(this)
             val session=Watch.slot()
             val now=System.currentTimeMillis()
-            val until=if(prefs.getString("quickSlot",null)==session)prefs.getLong("quickUntil",now)
+            until=if(prefs.getString("quickSlot",null)==session)prefs.getLong("quickUntil",now)
                 else minOf(now+5*3600000L,Watch.now().toLocalDate().plusDays(1).atStartOfDay(Watch.zone).toInstant().toEpochMilli())
             if(until<=now){stopSelf();return START_NOT_STICKY}
             prefs.edit().putString("quickSlot",session).putLong("quickUntil",until).apply()
+            Watch.quickTick={runCheck()}
             Watch.main.postDelayed(expire,until-now)
             runCheck()
         }
         return START_NOT_STICKY
     }
+    private fun waitForCheck(delay:Long){
+        val now=System.currentTimeMillis()
+        due=minOf(until,now+delay)
+        Watch.main.removeCallbacks(tick)
+        Watch.main.postDelayed(tick,maxOf(0L,due-now))
+        NavWake.schedule(this,due)
+    }
     private fun runCheck(){
+        val now=System.currentTimeMillis()
         val m=Watch.minute()
-        if(m<1020||!Watch.enabled(this)||!Watch.allowed(this)||
+        if(now>=until||m<1020||!Watch.enabled(this)||!Watch.allowed(this)||
            Watch.settings(this).getString("finished",null)==Watch.slot()){stopSelf();return}
-        if(!Watch.shouldRun(this)){Watch.main.postDelayed(tick,30000);return}
+        if(poll!=null)return
+        if(now<due){waitForCheck(due-now);return}
+        Watch.main.removeCallbacks(tick)
+        if(!Watch.shouldRun(this)){waitForCheck(30000L);return}
+        // Keep a recovery alarm in case the process dies during this check.
+        NavWake.schedule(this,minOf(until,now+120000L))
         poll=Poll(applicationContext,true){end->
             poll=null
             if(Watch.fast){
                 if(end||Watch.minute()<1020)stopSelf() else{
                     val minutes=when{m<1140->10;m<1350->3;else->5}
-                    val remain=(1440-Watch.minute())*60000L
                     Watch.manager(this).notify(Watch.QUICK,Watch.running(this,"约 "+minutes+" 分钟后复查未公布基金"))
-                    Watch.main.postDelayed(tick,minOf(remain,minutes*60000L))
+                    waitForCheck(minutes*60000L)
                 }
             }
         }
@@ -319,6 +365,8 @@ class FastWatch:Service(){
     override fun onTimeout(startId:Int,fgsType:Int){Watch.pauseQuick(this)}
     override fun onDestroy(){
         Watch.fast=false
+        Watch.quickTick=null
+        NavWake.schedule(this)
         Watch.main.removeCallbacks(tick)
         Watch.main.removeCallbacks(expire)
         poll?.cancel();poll=null

@@ -329,7 +329,9 @@ class MainActivity: Activity(){
         val permission=if(Watch.allowed(this))"已允许通知" else "未允许通知"
         val activity=if(!prefs.contains("enabled"))"允许通知后启用" else Watch.next(this)
         panel.hint(permission+" · "+activity+"\n"+(prefs.getString("last",null)?:"暂无检查记录"))
+        prefs.getString("lastNotice",null)?.let{panel.hint(it)}
         panel.hint("开启自动快速监测后，17:00 起在首页启动，切到后台仍可运行。收齐即停，最长 5 小时，最迟午夜结束。")
+        panel.hint("锁屏后若提醒延迟，请在系统设置中允许后台运行和锁屏通知。深度休眠可能延长检查间隔。")
         var asked=false
         fun applyConfig(fast:Boolean):Unit{
             val enable=enabled.isChecked||fast
