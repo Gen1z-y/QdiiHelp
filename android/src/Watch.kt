@@ -69,12 +69,13 @@ object Watch {
             .putExtra(Settings.EXTRA_CHANNEL_ID,channel) else Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
         return intent.putExtra(Settings.EXTRA_APP_PACKAGE,c.packageName)
     }
-    fun testSound(c:Context){
+    fun screen(c:Context)=if(c.getSystemService(PowerManager::class.java).isInteractive)"亮屏" else "熄屏"
+    fun testSound(c:Context,delayed:Boolean=false){
         manager(c).notify(SOUND_TEST,Notification.Builder(c,channel)
             .setSmallIcon(android.R.drawable.stat_notify_more)
-            .setContentTitle("净值通知声音测试")
+            .setContentTitle(if(delayed)"净值锁屏测试 · "+screen(c) else "净值通知声音测试")
             .setContentText("这是测试通知，不涉及实际净值或收益。")
-            .setTimeoutAfter(15000L).setAutoCancel(true).setContentIntent(open(c,false)).build())
+            .setTimeoutAfter(if(delayed)600000L else 15000L).setAutoCancel(true).setContentIntent(open(c,false)).build())
     }
     fun configure(c:Context,on:Boolean){
         val scheduler=c.getSystemService(JobScheduler::class.java)
@@ -153,16 +154,26 @@ object Watch {
             .setContentIntent(open(c,false)).addAction(Notification.Action.Builder(null,"停止监测",stop).build()).build()
     }
     fun report(c:Context,r:JSONObject){
-        val count=r.getJSONArray("changes").length()
         val left=r.getInt("remaining")
-        val text=clock()+"  检查 "+r.getInt("checked")+" 只，失败 "+r.getInt("failed")+" 只，待公布 "+left+" 只"
+        val text=clock()+" "+screen(c)+" 检查 "+r.getInt("checked")+" 只，失败 "+r.getInt("failed")+" 只，待公布 "+left+" 只"
         val prefs=settings(c)
         val save=prefs.edit().putString("last",text)
-        if(r.getBoolean("stopped")||minute()<540&&r.getInt("failed")==0)save.putString("finished",slot())
+        if(r.getBoolean("stopped"))save.putString("finished",slot())
         save.apply()
         NavWake.schedule(c)
-        if(!allowed(c)||!enabled(c))return
-        if(count==0)return
+    }
+    // Once the NAV and bulletin are committed, a foreground refresh may cancel
+    // the poll but must not discard its notification.
+    fun notifyChanges(c:Context,r:JSONObject){
+        runCatching{sendChanges(c,r)}.onFailure{
+            settings(c).edit().putString("lastNotice",clock()+"  净值通知发送失败，请检查系统设置").apply()
+        }
+    }
+    private fun sendChanges(c:Context,r:JSONObject){
+        val count=r.getJSONArray("changes").length()
+        if(count==0||!allowed(c)||!enabled(c))return
+        val left=r.getInt("remaining")
+        val prefs=settings(c)
         val amount=if(prefs.getBoolean("amount",false))r.optString("amountText","") else ""
         val title=if(left==0)"本轮已全部公布 · 新增 "+count+" 只" else count.toString()+" 只基金正式净值已更新"
         val body=amount.ifBlank{"点按查看更新明细"}+" · 待公布 "+left+" 只"
@@ -172,7 +183,7 @@ object Watch {
             .setPublicVersion(publicNotice)
             .setVisibility(Notification.VISIBILITY_PRIVATE).setContentTitle(title).setContentText(body)
             .setAutoCancel(true).setContentIntent(open(c,true)).build())
-        val screen=if(c.getSystemService(PowerManager::class.java).isInteractive)"亮屏" else "熄屏"
+        val screen=screen(c)
         prefs.edit().putString("lastNotice",clock()+"  已向系统发送净值通知（"+screen+"）").apply()
     }
 }
@@ -268,6 +279,7 @@ class Poll(val context:Context,private val quick:Boolean,
                             if(report.getJSONArray("changes").length()>0)fields.add("bulletin" to report.toString())
                             if(done||Watch.foreground||vault.read("state")!=data){Watch.main.post{finish(false)};return@execute}
                             vault.store(*fields.toTypedArray())
+                            Watch.notifyChanges(c,report)
                         }
                     }finally{vault.close()}
                     Watch.main.post{

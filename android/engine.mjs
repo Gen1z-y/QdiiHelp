@@ -3,7 +3,7 @@ import {mobileData,mergeMobile} from '../lib/mobile-data.mjs';
 import {navs,fundProfile} from '../lib/provider.mjs';
 import {withNavBatch} from '../lib/nav-source.mjs';
 
-import {monitor,pendingTargets} from './monitor.mjs';
+import {monitor,pendingTargets,baseline,syncReport} from './monitor.mjs';
 import {chinaDate} from '../lib/model.mjs';
 import {navEstimate} from '../lib/nav-observation.mjs';
 import {navSeries,portfolioSummary} from '../lib/portfolio.mjs';
@@ -51,6 +51,7 @@ function fundDetails(data,engine,panel){
 }
 
 export async function calculate(local,remote,refresh,progress=()=>{},options=null){
+ const before=options?.foreground?baseline(local):null;
  const data=mergeMobile(local,remote);
  if(!data)throw Error('还没有持仓数据，请先在电脑上传并配对');
  if(data.allCodes)data.watchlist=data.allCodes;
@@ -105,7 +106,7 @@ export async function calculate(local,remote,refresh,progress=()=>{},options=nul
  if(options){
   const held=new Set((await engine.trayFunds(true)).items.map(i=>i.code));
   const views=engine.snapshotViews('auto',true).map(({view})=>({...view,held:held.has(view.code)}));
-  report=await monitor(data,views,options,c=>navs(c,true));
+  report=before?syncReport(data,views,options,before):await monitor(data,views,options,c=>navs(c,true));
  }
  const panel=await engine.trayFunds(true,true);
  const details=fundDetails(data,engine,panel);

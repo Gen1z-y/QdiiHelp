@@ -133,3 +133,52 @@ test('手机首页与托盘采用同一净值日，美股休市且未持仓债�
   assert.equal(result.breakdown[0].pending,1);
  }finally{global.Date=Real;}
 });
+
+test('前台同步先取得正式净值时也要提醒，随后后台检查和同日修订不重复提醒',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:+date(24)});
+ const c=bond.code,old=row('2026-12-23'),fresh=row('2026-12-24',1.01);
+ const snapshot=async(revision,rows)=>({...await mobileData({
+  watchlist:[c],profiles:{[c]:{profile:bond}},portfolioEntries:{[c]:{...old,amount:1000,cost:1000,profit:0}}
+ },()=>rows,()=>({})),revision});
+ const sync=(state,cloud)=>calculate(state,cloud,false,()=>{},{foreground:true});
+ const first=await sync(null,await snapshot(1,[old]));
+ assert.equal(first.result.report?.changes.length??0,0);
+ const updated=await sync(first.state,await snapshot(2,[fresh,old]));
+ assert.equal(updated.result.watch.all,true);
+ assert.deepEqual(updated.result.report?.changes.map(x=>[x.code,x.date]),[[c,'2026-12-24']]);
+ assert.equal(updated.state.monitor[c].notified,fresh.date);
+ const again=await calculate(updated.state,null,false,()=>{},{});
+ assert.equal(again.result.report.changes.length,0);
+ const revised=await sync(again.state,await snapshot(3,[{...fresh,value:1.02},old]));
+ assert.equal(revised.result.report?.changes.length??0,0);
+});
+
+test('早间及休市补查断网时保留待查，退避后重试，成功后才结束',async()=>{
+ for(const [day,time,retry] of [[24,'08:01','08:17'],[26,'20:01','20:17']]){
+  const d=create();d.history[us.code]=[row('2026-12-21')];
+  const fail=await monitor(d,[us],{},async()=>{throw Error('offline')},date(day,time));
+  assert.equal(fail.failed,1);
+  assert.equal(fail.stopped,false);
+  const result=await monitor(d,[us],{},async()=>[row(day===24?'2026-12-22':'2026-12-24')],date(day,retry));
+  assert.equal(result.checked,1);
+  assert.equal(result.stopped,true);
+ }
+});
+
+test('前台仅同步不额外联网，尊重仅持仓，缓存视图已有的净值不会再报',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:+date(24)});
+ const old=row('2026-12-23'),fresh=row('2026-12-24',1.01),c=bond.code;
+ const base={watchlist:[c],profiles:{[c]:{profile:bond}},lastView:{[c+':'+fresh.date]:{...bond,date:fresh.date,latestNav:fresh}}};
+ const cache={...await mobileData(base,()=>[old],()=>({})),revision:1};
+ const cloud={...await mobileData(base,()=>[fresh,old],()=>({})),revision:2};
+ const sync=(local,remote,heldOnly)=>calculate(local,remote,false,()=>{},{foreground:true,heldOnly});
+ const unheld={...cache,lastView:{}};
+ const fetch=t.mock.method(globalThis,'fetch',async()=>{throw Error('不应请求')});
+ const pending=await sync(structuredClone(unheld),null,false);
+ assert.equal(pending.result.report.remaining,1);
+ assert.equal(fetch.mock.callCount(),0);
+ const filtered=await sync(structuredClone(unheld),structuredClone(cloud),true);
+ assert.equal(filtered.result.report.changes.length,0);
+ const known=await sync(cache,cloud,false);
+ assert.equal(known.result.report.changes.length,0);
+});

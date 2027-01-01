@@ -26,6 +26,37 @@ function latest(data,view){
   ...Object.entries(data.records).filter(([k])=>k.startsWith(code+':')).map(([,r])=>r.actual)]
   .filter(r=>validDate(r?.date)&&r.value>0).sort((a,b)=>b.date.localeCompare(a.date))[0];
 }
+// Save dates before mergeMobile links or updates the local objects in place.
+export function baseline(data){
+ const dates=new Map((data?.allCodes??data?.watchlist??[]).map(code=>[code,latest(data,{code})?.date]));
+ for(const {code,latestNav:nav} of Object.values(data?.lastView??{})){
+  if(dates.has(code)&&validDate(nav?.date)&&nav.value>0&&nav.date>(dates.get(code)??''))dates.set(code,nav.date);
+ }
+ return dates;
+}
+function change(view,previous,fresh,track,today){
+ if(!previous||!fresh||fresh.date<=previous||fresh.date<shiftDate(today,-10)||fresh.date>today||
+    fresh.date<=(track.notified??''))return;
+ track.notified=fresh.date;
+ return {code:view.code,name:view.name,date:fresh.date,value:fresh.value,group:incomeGroup(view)};
+}
+
+// Foreground sync can win the race with a sleeping or cancelled poll.
+// Compare only the data already obtained, without launching extra requests.
+export function syncReport(data,views,options,before,now=new Date()){
+ const targets=views.filter(v=>!options.heldOnly||v.held);
+ const changes=[];
+ const today=chinaDate(now);
+ for(const view of targets){
+  const track=data.monitor[view.code]??{};
+  const item=change(view,before.get(view.code),latest(data,view),track,today);
+  if(item){
+   data.monitor[view.code]=track;
+   changes.push(item);
+  }
+ }
+ return {changes,...pendingTargets(data,targets,now)};
+}
 export function schedule(data,view,now,quick=false){
  const code=view.code,track=data.monitor?.[code]??{};
  const t=publicationTarget(view,data.fundValuationRules?.[code],now);
@@ -38,7 +69,7 @@ export function schedule(data,view,now,quick=false){
  const start=samples.length>=5?Math.min(1320,[...samples].sort((a,b)=>a-b)[Math.floor(samples.length/2)]-30):1020;
  const timeOk=evening||(minute>=480&&minute<540);
  const first=track.slot!==slot;
- const due=timeOk&&(!limited&&evening?first||minute>=start:first)&&
+ const due=timeOk&&(first||(!limited&&evening?minute>=start:track.retry>0))&&
   (first||now.getTime()-track.at>=60000*Math.max(delay,track.retry??0));
  return {pending:true,due,slot,last,...t};
 }
@@ -51,7 +82,8 @@ export function pendingTargets(data,targets,now){
   const plan=schedule(data,view,now);
   if(!plan.pending)continue;
   remaining.push(view);
-  if(!plan.limited||data.monitor?.[view.code]?.slot!==plan.slot)stopped=false;
+  const track=data.monitor?.[view.code];
+  if((plan.evening&&!plan.limited)||track?.slot!==plan.slot||track?.retry>0)stopped=false;
  }
  return {remaining:remaining.length,stopped};
 }
@@ -96,10 +128,9 @@ export async function monitor(data,views,options,fetchRows,now=new Date()){
     if(fresh.date>(plan.last?.date??""))v.checkedAt=stamp;
    }
    if(!known.length)data.lastView[code+':'+fresh.date]={code,name:view.name,date:fresh.date,bond:view.bond,index:view.index,latestNav:fresh,record:data.records[code+':'+fresh.date],checkedAt:stamp};
-   const advanced=plan.last&&fresh.date>plan.last.date;
-   if(advanced&&fresh.date>(track.notified??'')&&fresh.date>=shiftDate(plan.today,-10)){
-    changes.push({code,name:view.name,date:fresh.date,value:fresh.value,group:incomeGroup(view)});
-    track.notified=fresh.date;
+   const item=change(view,plan.last?.date,fresh,track,plan.today);
+   if(item){
+    changes.push(item);
     if(plan.evening&&fresh.date===plan.day&&previous&&previous<track.at&&track.at-previous<=25*60000&&!track.retry)
      track.samples=[...(track.samples??[]),plan.minute].slice(-20);
    }

@@ -331,7 +331,7 @@ class MainActivity: Activity(){
         panel.hint(permission+" · "+activity+"\n"+(prefs.getString("last",null)?:"暂无检查记录"))
         prefs.getString("lastNotice",null)?.let{panel.hint(it)}
         panel.hint("开启自动快速监测后，17:00 起在首页启动，切到后台仍可运行。收齐即停，最长 5 小时，最迟午夜结束。")
-        panel.hint("锁屏后若提醒延迟，请在系统设置中允许后台运行和锁屏通知。深度休眠可能延长检查间隔。")
+        panel.button(action("锁屏提醒与自测",false){wakeSettings()})
         var asked=false
         fun applyConfig(fast:Boolean):Unit{
             val enable=enabled.isChecked||fast
@@ -399,6 +399,56 @@ class MainActivity: Activity(){
     override fun onNewIntent(next:Intent){
         super.onNewIntent(next);setIntent(next);showNews()
     }
+    private var refreshWake:(()->Unit)?=null
+    private fun wakeSettings(){
+        val panel=SettingsPanel("锁屏提醒与自测","完成")
+        val prefs=Watch.settings(this)
+        val state=panel.hint("")
+        val details=panel.hint("")
+        val settings=action("允许精确唤醒",false){
+            runCatching{
+                startActivity(Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                    android.net.Uri.parse("package:"+packageName)))
+            }.onFailure{Toast.makeText(this,"请在系统设置中查找「闹钟和提醒」",Toast.LENGTH_LONG).show()}
+        }
+        panel.button(settings)
+        panel.hint("允许「闹钟和提醒」可减少锁屏后检查延迟，会增加唤醒次数。未授权仍可普通唤醒。深度休眠时系统仍可能限制频率和联网。")
+        panel.button(action("1 分钟后发测试通知"){
+            if(!Watch.allowed(this)){
+                soundSettings()
+            }else runCatching{
+                Watch.channels(this)
+                NavWake.test(this)
+                refreshWake?.invoke()
+                Toast.makeText(this,"请立即锁屏，稍后回来查看记录",Toast.LENGTH_LONG).show()
+            }.onFailure{Toast.makeText(this,"系统未允许安排测试",Toast.LENGTH_LONG).show()}
+        })
+        val result=panel.hint("")
+        panel.hint("测试用同一唤醒方式和通知类别，不联网、不含金额。若记录显示熄屏已发送，请核对锁屏通知和声音。若亮屏后才唤醒，请检查后台权限。")
+        panel.button(action("打开应用系统设置",false){
+            runCatching{startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                android.net.Uri.parse("package:"+packageName)))}
+                .onFailure{Toast.makeText(this,"请在系统设置中查找 QdiiHelp",Toast.LENGTH_LONG).show()}
+        })
+        panel.hint("小米手机请检查「后台自启动」，并将应用省电策略设为「无限制」。")
+        fun refresh(){
+            val exact=NavWake.exact(this)
+            settings.visibility=if(exact)View.GONE else View.VISIBLE
+            state.text=if(exact)"系统允许精确唤醒" else "普通唤醒 · 系统可能合并或推迟检查"
+            val due=prefs.getLong("wakeDue",0)
+            details.text=listOfNotNull(
+                if(due>0)"计划唤醒 "+NavWake.time(due)+if(prefs.getBoolean("wakeExact",false))"（精确）" else "（普通）" else null,
+                prefs.getString("lastWake",null)?.let{"上次唤醒 "+it},
+                prefs.getString("last",null),prefs.getString("lastNotice",null)
+            ).joinToString("\n")
+            details.visibility=if(details.text.isEmpty())View.GONE else View.VISIBLE
+            result.text=prefs.getString("testResult","暂无锁屏测试记录")
+        }
+        refreshWake={refresh()}
+        refresh()
+        panel.dialog.setOnDismissListener{refreshWake=null}
+        panel.show()
+    }
     private var refreshSound:(()->Unit)?=null
     private fun soundSettings(){
         Watch.channels(this)
@@ -447,6 +497,7 @@ class MainActivity: Activity(){
             }
             panel.item("正式净值提醒",mode){reminders()}
         }
+        panel.item("锁屏提醒与自测",if(NavWake.exact(this))"精确唤醒" else "普通唤醒"){wakeSettings()}
         panel.item("净值通知声音",Watch.soundStatus(this)){soundSettings()}
         if(paired)panel.item("仅同步电脑数据"){runTask(false)}
         panel.group("电脑配对")
@@ -501,6 +552,9 @@ class MainActivity: Activity(){
                 prefs.edit().putBoolean("amount",prefs.getBoolean("amount",true)).apply()
                 status.text="已开启净值提醒 · 通知中显示已确认收益"
             }
+            if(!Watch.fast&&(prefs.getLong("wakeDue",0)==0L||prefs.getBoolean("wakeExact",false)!=NavWake.exact(this))){
+                NavWake.restore(this)
+            }
             if(!prefs.getBoolean("autoQuick",true))return
             val now=Watch.now()
             val start=now.toLocalDate().atTime(17,0).atZone(Watch.zone)
@@ -510,7 +564,7 @@ class MainActivity: Activity(){
             status.text=if(Watch.enabled(this))"快速监测未启动，保留智能提醒" else "请在设置中重新开启净值提醒"
         }
     }
-    override fun onResume(){super.onResume();visible=true;applyDefaults();refreshSound?.invoke()}
+    override fun onResume(){super.onResume();visible=true;applyDefaults();refreshSound?.invoke();refreshWake?.invoke()}
     override fun onPause(){visible=false;Watch.main.removeCallbacks(eveningStart);super.onPause()}
     private fun askNotifications(granted:()->Unit){
         fun request(){
@@ -598,7 +652,12 @@ class MainActivity: Activity(){
     }
     private fun ui(token:Int,f:()->Unit)=runOnUiThread{if(token==generation&&working&&!isDestroyed)f()}
     private inner class Bridge(val token:Int,val pair:Pairing,val previous:String,val cloud:String,val load:Boolean,val warning:String){
-        @JavascriptInterface fun mode()="null"
+        @JavascriptInterface fun mode():String{
+            val c=this@MainActivity
+            val minute=Watch.minute()
+            if(previous=="null"||!Watch.enabled(c)||!Watch.allowed(c)||minute !in 480..539&&minute<1020)return "null"
+            return JSONObject().put("foreground",true).put("heldOnly",Watch.settings(c).getBoolean("held",false)).toString()
+        }
         @JavascriptInterface fun local()=previous
         @JavascriptInterface fun remote()=cloud
         @JavascriptInterface fun refresh()=load
@@ -623,8 +682,11 @@ class MainActivity: Activity(){
                         return@execute
                     }
                     val parts=mutableListOf("pair" to pair.code,"state" to state,"panel" to result)
+                    val report=panel.optJSONObject("report")?.takeIf{it.getJSONArray("changes").length()>0}
                     if(previous=="null")parts.add("bulletin" to "{}")
+                    else if(report!=null)parts.add("bulletin" to report.toString())
                     vault.store(*parts.toTypedArray())
+                    if(report!=null)Watch.notifyChanges(this@MainActivity,report)
                     if(Watch.minute()<1020&&(load||!panel.optBoolean("samePortfolio")))Watch.settings(this@MainActivity).edit().remove("finished").apply()
                     val info=when{
                         panel.optJSONArray("funds")?.length()==0->"暂无基金，请在电脑添加并上传"
